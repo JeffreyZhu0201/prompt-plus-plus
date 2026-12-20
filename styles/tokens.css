@@ -1,0 +1,139 @@
+/* Prompt++ design tokens — PLAN §7.2 色彩 / §7.3 字体与字号 / §7.4 间距与动效
+ *
+ * 浅色为默认；深色由 <html data-theme="dark"> 激活（见 app/layout.tsx 的首帧脚本）。
+ * 颜色 token 与数值严格来自 PLAN；布局 token 由 §3.2 / §7.5 的可执行尺寸换算而来。
+ */
+
+:root {
+  color-scheme: light;
+
+  /* —— 纸与墨（浅色） —— */
+  --paper-050: #f5f3ee;
+  --paper-000: #fbfaf7;
+  --paper-100: #edeae3;
+  --paper-200: #e3dfd6;
+  --line: #dad5ca;
+  --line-strong: #c4beb1;
+  --ink-900: #2a2823;
+  --ink-700: #4a473f;
+  --ink-500: #6f6b62;
+  --ink-400: #8a857b;
+  --accent-600: #4f5d62;
+  --accent-500: #5c6b70;
+  --accent-050: #e9eeee;
+  --danger: #8e4b43;
+  --warn: #9a6a4f;
+  --success: #6e8064;
+
+  /* —— 交互细节（浅色） —— */
+  --focus-ring: rgba(92, 107, 112, 0.45);
+  --scrollbar-thumb: rgba(42, 40, 35, 0.12);
+  --scrollbar-thumb-hover: rgba(42, 40, 35, 0.2);
+  --overlay: rgba(22, 21, 18, 0.32);
+  --btn-primary-hover: #3a3831;
+  --btn-line-hover-bg: #f0ede6;
+  --btn-line-hover-border: #a8a296;
+
+  /* —— 字体栈（§7.3 回退顺序） —— */
+  --font-serif: 'Noto Serif SC', 'Songti SC', 'SimSun', serif;
+  --font-sans: 'Noto Sans SC', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+  --font-mono: 'JetBrains Mono', 'SFMono-Regular', Consolas, monospace;
+
+  /* —— 字号阶梯（§7.3） —— */
+  --type-display-size: 31px;
+  --type-display-line: 40px;
+  --type-title-size: 25px;
+  --type-title-line: 32px;
+  --type-heading-size: 20px;
+  --type-heading-line: 28px;
+  --type-lead-size: 16px;
+  --type-lead-line: 28px;
+  --type-body-size: 14px;
+  --type-body-line: 24px;
+  --type-label-size: 13px;
+  --type-label-line: 20px;
+  --type-caption-size: 12px;
+  --type-caption-line: 16px;
+  --type-mono-size: 13px;
+  --type-mono-line: 20px;
+
+  /* —— 间距（§7.4：4 的倍数） —— */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+  --space-7: 48px;
+  --space-8: 64px;
+  --space-9: 96px;
+
+  /* —— 边框 / 圆角 / 阴影 / 动效 —— */
+  --border: 1px solid var(--line);
+  --radius-xs: 2px;
+  --radius-chip: 4px;
+  --radius-pill: 999px;
+  --shadow-1: 0 1px 0 rgba(42, 40, 35, 0.04);
+  --shadow-float: 0 8px 24px -12px rgba(42, 40, 35, 0.18);
+  --dur-1: 120ms;
+  --dur-2: 180ms;
+  --dur-3: 240ms;
+  --ease: cubic-bezier(0.2, 0, 0.2, 1);
+
+  /* —— 四栏布局（§3.2 / §7.5；首行内容顶边 48 + 44 + 24 = 116px） —— */
+  --topbar-h: 48px;
+  --column-header-h: 44px;
+  --column-pad-y: 24px;
+  --content-top: calc(var(--topbar-h) + var(--column-header-h) + var(--column-pad-y));
+  --col-1-w: 240px;
+  --col-2-w: 320px;
+  --col-3-min: 520px;
+  --col-4-w: 340px;
+  --actionbar-h: 72px;
+  --list-row-h: 44px;
+  --latest-row-h: 56px;
+  --version-row-h: 72px;
+}
+
+/* 1280–1439：第 1 列 216、第 4 列 320（§7.9）。
+ * 注意：216 + 320 + 520 + 320 + 三根 1px 线 = 1379px，大于 1280px。
+ * 为满足“1280×800 无横向滚动”的验收，这里让第 3 列先收缩（min 0），
+ * 在 1440 及以上仍使用 minmax(520px, 1fr)。详见 README 的已知偏差。
+ */
+@media (max-width: 1439px) {
+  :root {
+    --col-1-w: 216px;
+    --col-3-min: 0px;
+    --col-4-w: 320px;
+  }
+}
+
+/* —— 深色（§7.2 / §7.8） —— */
+[data-theme='dark'] {
+  color-scheme: dark;
+
+  --paper-050: #161512;
+  --paper-000: #1d1b17;
+  --paper-100: #24221d;
+  --paper-200: #2c2a24;
+  --line: #33302a;
+  --line-strong: #4a463d;
+  --ink-900: #e9e4d8;
+  --ink-700: #c9c3b6;
+  --ink-500: #a39d90;
+  --ink-400: #837d71;
+  --accent-600: #7f9992;
+  --accent-500: #93aaa9;
+  --accent-050: #26302e;
+  --danger: #c08076;
+  --warn: #c49a78;
+  --success: #93a585;
+
+  --focus-ring: rgba(147, 170, 169, 0.5);
+  --scrollbar-thumb: rgba(233, 228, 216, 0.12);
+  --scrollbar-thumb-hover: rgba(233, 228, 216, 0.2);
+  --overlay: rgba(0, 0, 0, 0.5);
+  --btn-primary-hover: #f5f1e7;
+  --btn-line-hover-bg: #24221d;
+  --btn-line-hover-border: #6f6b62;
+}
