@@ -232,6 +232,12 @@ export type VersionLike = {
   charCount: number;
   createdAt?: DateLike;
   createdBy?: IdLike;
+  values?: Map<string, string> | Record<string, string>;
+  blocks?: Array<Block | BlockContent>;
+  compiledText?: string;
+  contentHash?: string;
+  source?: string;
+  deletedAt?: DateLike;
 };
 
 export type VersionSummaryDto = {
@@ -239,17 +245,52 @@ export type VersionSummaryDto = {
   templateId: string;
   versionNo: number;
   charCount: number;
+  /** 该快照被「存档并复制」命中的次数（含去重命中）。 */
+  useCount: number;
   createdAt: string | null;
   createdBy: string | null;
 };
 
-export function toVersionSummaryDto(version: VersionLike): VersionSummaryDto {
+export function toVersionSummaryDto(version: VersionLike, useCount = 0): VersionSummaryDto {
   return {
     id: id(version._id) as string,
     templateId: id(version.templateId) as string,
     versionNo: version.versionNo,
     charCount: version.charCount,
+    useCount,
     createdAt: iso(version.createdAt),
     createdBy: id(version.createdBy),
+  };
+}
+
+function valuesToRecord(
+  values: Map<string, string> | Record<string, string> | undefined,
+): Record<string, string> {
+  if (!values) return {};
+  if (values instanceof Map) return Object.fromEntries(values.entries());
+  const result: Record<string, string> = {};
+  for (const [key, value] of Object.entries(values)) {
+    if (typeof value === 'string') result[key] = value;
+  }
+  return result;
+}
+
+export type VersionDetailDto = VersionSummaryDto & {
+  blocks: Array<Record<string, unknown>>;
+  values: Record<string, string>;
+  compiledText: string;
+  contentHash: string;
+  source: string;
+};
+
+/** 单版本只读快照（GET /api/v1/prompts/:id/versions/:versionId）：只读，无 restore。 */
+export function toVersionDetailDto(version: VersionLike, useCount = 0): VersionDetailDto {
+  return {
+    ...toVersionSummaryDto(version, useCount),
+    blocks: (version.blocks ?? []).map(toBlockDto),
+    values: valuesToRecord(version.values),
+    compiledText: version.compiledText ?? '',
+    contentHash: version.contentHash ?? '',
+    source: version.source ?? 'copy',
   };
 }

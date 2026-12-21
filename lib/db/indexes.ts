@@ -60,6 +60,7 @@ const MODELS: Array<{ model: Model<unknown>; expected: ExpectedIndex[] }> = [
       { name: 'promptversions_template_version_unique', unique: true },
       { name: 'promptversions_template_created' },
       { name: 'promptversions_template_hash' },
+      { name: 'promptversions_template_deleted_created' },
     ],
   },
   {
@@ -67,6 +68,7 @@ const MODELS: Array<{ model: Model<unknown>; expected: ExpectedIndex[] }> = [
     expected: [
       { name: 'copyevents_template_created' },
       { name: 'copyevents_workspace_user_created' },
+      { name: 'copyevents_template_request_unique', unique: true, partial: true },
     ],
   },
 ];

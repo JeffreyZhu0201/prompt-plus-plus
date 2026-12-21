@@ -111,3 +111,25 @@ export function consumeLoginAttempt(ip: string, email: string): RateLimitResult 
   }
   return getLoginRateLimiter().consume(loginRateLimitKey(ip, email));
 }
+
+type CopyLimiterGlobal = {
+  __copyRateLimiter?: TokenBucket;
+};
+
+const globalForCopyLimiter = globalThis as typeof globalThis & CopyLimiterGlobal;
+
+/** 复制建档限流（PLAN §5.1）：20 次 / 分钟 / 用户。 */
+export function consumeCopyAttempt(userId: string): RateLimitResult {
+  if (isRateLimitDisabled()) {
+    return { allowed: true, retryAfterSeconds: 0, remaining: LIMITS.copyAttempts };
+  }
+  globalForCopyLimiter.__copyRateLimiter ??= new TokenBucket({
+    capacity: LIMITS.copyAttempts,
+    windowMs: LIMITS.copyWindowMs,
+  });
+  return globalForCopyLimiter.__copyRateLimiter.consume(userId);
+}
+
+export function resetCopyRateLimiter(): void {
+  globalForCopyLimiter.__copyRateLimiter = undefined;
+}

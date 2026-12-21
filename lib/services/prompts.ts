@@ -16,7 +16,11 @@ import { blankContent, extractMeta, normalize, parse, render, toBlocks } from '@
 import { blockStats } from '@/lib/prompt/blocks';
 import { compile } from '@/lib/prompt/compile';
 import type { Block, BlockContent } from '@/lib/prompt/types';
-import type { PromptCreateInput, PromptUpdateInput } from '@/lib/schemas/prompt';
+import type {
+  PromptCreateInput,
+  PromptDuplicateInput,
+  PromptUpdateInput,
+} from '@/lib/schemas/prompt';
 
 import { collectCategoryIds, findCategoryForMember } from './categories';
 import type { TenantContext } from '@/lib/auth/guards';
@@ -286,6 +290,60 @@ export async function deletePrompt(ctx: TenantContext, promptId: string): Promis
       { $inc: { templateCount: -1 } },
     );
   }
+}
+
+/**
+ * POST /api/v1/prompts/:id/duplicate（owner / editor）→ 201。
+ * 409 冲突「另存副本」复用此服务：可带本地正文覆盖（blocks / rawTemplate），
+ * 保留用户眼前草稿而不覆盖原模板；新模板 rev 从 1 开始且无历史版本。
+ */
+export async function duplicatePrompt(
+  ctx: TenantContext,
+  promptId: string,
+  input: PromptDuplicateInput = {},
+): Promise<PromptDto> {
+  await connectDB();
+  const source = await findPrompt(ctx, promptId);
+  const category = await findCategoryForMember(ctx, source.categoryId.toString());
+
+  let blocks: Block[];
+  if (input.blocks !== undefined) {
+    blocks = storageFromInputBlocks(input.blocks as InputBlock[]);
+    assertBlankLimit(blocks);
+  } else if (input.rawTemplate !== undefined) {
+    const content = parse(input.rawTemplate, {
+      meta: extractMeta((source.blocks ?? []) as Block[]),
+    });
+    assertBlankLimit(content);
+    blocks = toBlocks(content, newBlockId);
+  } else {
+    blocks = JSON.parse(JSON.stringify(source.blocks ?? [])) as Block[];
+  }
+  const rawTemplate = render(blocks);
+
+  const fallbackTitle = `${source.title} 副本`;
+  const title = input.title ?? Array.from(fallbackTitle).slice(0, LIMITS.title).join('');
+
+  const prompt = await PromptTemplate.create({
+    workspaceId: ctx.workspaceId,
+    categoryId: category._id,
+    title,
+    description: input.description ?? source.description ?? '',
+    tags: input.tags ?? source.tags ?? [],
+    status: 'active',
+    blocks,
+    rawTemplate,
+    rev: 1,
+    createdBy: ctx.userId,
+    updatedBy: ctx.userId,
+  });
+
+  await Category.updateOne(
+    { _id: category._id, workspaceId: ctx.workspaceId },
+    { $inc: { templateCount: 1 } },
+  );
+
+  return toPromptDto(prompt.toObject());
 }
 
 export function compilePrompt(

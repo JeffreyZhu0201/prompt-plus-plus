@@ -15,6 +15,8 @@ export interface ICopyEvent {
   deduped: boolean;
   contentHash: string;
   charCount: number;
+  /** 客户端幂等键（outbox 重试）：同一模板内唯一，重复提交直接回放首次结果。 */
+  clientRequestId?: string | null;
   createdAt: Date;
 }
 
@@ -27,6 +29,7 @@ const copyEventSchema = new Schema<ICopyEvent>(
     deduped: { type: Boolean, default: false },
     contentHash: { type: String, default: '' },
     charCount: { type: Number, default: 0 },
+    clientRequestId: { type: String, default: null },
     createdAt: { type: Date, default: Date.now },
   },
   {
@@ -41,6 +44,14 @@ copyEventSchema.index({ templateId: 1, createdAt: -1 }, { name: 'copyevents_temp
 copyEventSchema.index(
   { workspaceId: 1, userId: 1, createdAt: -1 },
   { name: 'copyevents_workspace_user_created' },
+);
+copyEventSchema.index(
+  { templateId: 1, clientRequestId: 1 },
+  {
+    name: 'copyevents_template_request_unique',
+    unique: true,
+    partialFilterExpression: { clientRequestId: { $type: 'string' } },
+  },
 );
 
 export const CopyEvent: Model<ICopyEvent> =

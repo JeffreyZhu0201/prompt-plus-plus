@@ -109,3 +109,29 @@ export const versionListQuerySchema = z.object({
     .max(LIMITS.maxPageSize, 'limit 最大 100')
     .optional(),
 });
+
+/**
+ * POST /api/v1/prompts/:id/copies（PLAN §5.3）：
+ * values 只允许模板中存在的 key（服务端忽略未知 key 并重算编译）；
+ * clientContentHash 仅用于诊断；clientRequestId 为 outbox 重试幂等键。
+ */
+export const copyCreateSchema = z.object({
+  rev: z.number().int().min(1, 'rev 无效'),
+  values: z.record(z.string().min(1).max(64), z.string().max(100_000)).optional(),
+  clientContentHash: z.string().max(128).optional(),
+  source: z.string().max(32).optional(),
+  clientRequestId: z.string().min(1).max(64).optional(),
+});
+
+export type CopyCreateInput = z.infer<typeof copyCreateSchema>;
+
+/** POST /api/v1/prompts/:id/duplicate：标题与可选正文覆盖，用于 409 冲突「另存副本」。 */
+export const promptDuplicateSchema = z.object({
+  title: z.string().trim().min(1, '标题不能为空').max(LIMITS.title, '标题过长').optional(),
+  description: z.string().max(LIMITS.description, '描述过长').optional(),
+  rawTemplate: rawTemplateSchema.optional(),
+  blocks: z.array(blockSchema).max(LIMITS.blocks, 'Block 数量超限').optional(),
+  tags: tagsSchema.optional(),
+});
+
+export type PromptDuplicateInput = z.infer<typeof promptDuplicateSchema>;

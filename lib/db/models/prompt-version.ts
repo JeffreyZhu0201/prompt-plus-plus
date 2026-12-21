@@ -25,6 +25,8 @@ export interface IPromptVersion {
   source: 'copy';
   createdBy: typeof ObjectId;
   createdAt: Date;
+  /** 软删除标记（PLAN §4.5）；内容字段仍不可变。 */
+  deletedAt: Date | null;
 }
 
 const promptVersionSchema = new Schema<IPromptVersion>(
@@ -40,6 +42,7 @@ const promptVersionSchema = new Schema<IPromptVersion>(
     source: { type: String, enum: ['copy'], default: 'copy', immutable: true },
     createdBy: { type: ObjectId, ref: 'User', required: true, immutable: true },
     createdAt: { type: Date, default: Date.now, immutable: true },
+    deletedAt: { type: Date, default: null },
   },
   {
     collection: 'promptversions',
@@ -63,6 +66,10 @@ promptVersionSchema.index(
 promptVersionSchema.index(
   { templateId: 1, contentHash: 1 },
   { name: 'promptversions_template_hash' },
+);
+promptVersionSchema.index(
+  { templateId: 1, deletedAt: 1, createdAt: -1 },
+  { name: 'promptversions_template_deleted_created' },
 );
 
 export const PromptVersion: Model<IPromptVersion> =
