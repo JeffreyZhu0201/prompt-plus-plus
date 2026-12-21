@@ -5,7 +5,7 @@ const root = fileURLToPath(new URL('.', import.meta.url));
 
 export default defineConfig({
   // 项目目录是挂载盘，node_modules 内 unlink 会 EPERM；缓存放沙箱本地 /tmp
-  cacheDir: '/tmp/promptpp-vitest-cache-m2',
+  cacheDir: '/tmp/promptpp-vitest-cache-m3',
   oxc: {
     jsx: { runtime: 'automatic' },
   },
@@ -20,7 +20,7 @@ export default defineConfig({
   },
   test: {
     // Vitest 5 的模块缓存默认写 node_modules/.vitest-cache；同样移出挂载盘
-    fsModuleCachePath: '/tmp/promptpp-vitest-cache-m2/fs-module-cache',
+    fsModuleCachePath: '/tmp/promptpp-vitest-cache-m3/fs-module-cache',
     environment: 'node',
     include: ['tests/**/*.test.{ts,tsx}'],
     setupFiles: ['tests/setup.ts'],
