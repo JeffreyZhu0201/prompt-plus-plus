@@ -185,61 +185,55 @@ export function VersionPane({
                   const selected = previewVersionId === version.id;
                   const highlighted = highlightId === version.id;
                   return (
-                    <li
-                      key={version.id}
-                      className={cn(
-                        'version-row',
-                        'version-row--clickable',
-                        selected && 'version-row--selected',
-                        highlighted && 'version-row--new',
-                      )}
-                      role="button"
-                      tabIndex={0}
-                      aria-label={`查看 V${version.versionNo} 快照`}
-                      aria-current={selected ? 'true' : undefined}
-                      onClick={() => handlePreview(version)}
-                      onKeyDown={(event) => {
-                        if (event.key !== 'Enter' && event.key !== ' ') return;
-                        if (event.target !== event.currentTarget) return;
-                        event.preventDefault();
-                        handlePreview(version);
-                      }}
-                    >
-                      <div className="version-row__head">
-                        <span className="version-row__no">V{version.versionNo}</span>
-                        <time
-                          className="version-row__time"
-                          dateTime={version.createdAt ?? undefined}
-                          title={
-                            version.createdAt
-                              ? formatAbsoluteTime(version.createdAt)
-                              : '创建时间未知'
-                          }
-                          suppressHydrationWarning
-                        >
-                          {formatRelativeTime(version.createdAt)}
-                        </time>
-                        {canEdit ? (
-                          <button
-                            type="button"
-                            className="version-row__delete"
-                            aria-label={`删除 V${version.versionNo} 快照`}
-                            title={`删除 V${version.versionNo} 快照`}
-                            onClick={(event) => {
-                              event.stopPropagation();
-                              setPendingDelete(version);
-                            }}
+                    <li key={version.id} className="version-row-item">
+                      <button
+                        type="button"
+                        className={cn(
+                          'version-row',
+                          'version-row--clickable',
+                          selected && 'version-row--selected',
+                          highlighted && 'version-row--new',
+                        )}
+                        aria-label={`查看 V${version.versionNo} 快照`}
+                        aria-current={selected ? 'true' : undefined}
+                        onClick={() => handlePreview(version)}
+                      >
+                        <span className="version-row__head">
+                          <span className="version-row__no">V{version.versionNo}</span>
+                          <time
+                            className="version-row__time"
+                            dateTime={version.createdAt ?? undefined}
+                            title={
+                              version.createdAt
+                                ? formatAbsoluteTime(version.createdAt)
+                                : '创建时间未知'
+                            }
+                            suppressHydrationWarning
                           >
-                            <Trash2 size={13} strokeWidth={1.5} aria-hidden="true" />
-                          </button>
-                        ) : null}
-                      </div>
-                      <p className="version-row__meta">
-                        {version.charCount} 字符 · 只读快照
-                        {(version.useCount ?? 0) > 0 ? (
-                          <span className="version-row__uses"> · 使用 {version.useCount} 次</span>
-                        ) : null}
-                      </p>
+                            {formatRelativeTime(version.createdAt)}
+                          </time>
+                          {canEdit ? (
+                            <span className="version-row__delete-space" aria-hidden="true" />
+                          ) : null}
+                        </span>
+                        <span className="version-row__meta">
+                          {version.charCount} 字符 · 只读快照
+                          {(version.useCount ?? 0) > 0 ? (
+                            <span className="version-row__uses"> · 使用 {version.useCount} 次</span>
+                          ) : null}
+                        </span>
+                      </button>
+                      {canEdit ? (
+                        <button
+                          type="button"
+                          className="version-row__delete"
+                          aria-label={`删除 V${version.versionNo} 快照`}
+                          title={`删除 V${version.versionNo} 快照`}
+                          onClick={() => setPendingDelete(version)}
+                        >
+                          <Trash2 size={13} strokeWidth={1.5} aria-hidden="true" />
+                        </button>
+                      ) : null}
                     </li>
                   );
                 })}

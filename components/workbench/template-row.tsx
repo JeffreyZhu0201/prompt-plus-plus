@@ -93,6 +93,7 @@ export function TemplateRow({
               className="row-menu-btn template-row__menu"
               aria-label={`${prompt.title} 的操作`}
               title="模板操作"
+              tabIndex={selected ? 0 : -1}
               onClick={(event) => event.stopPropagation()}
             >
               <MoreHorizontal size={15} strokeWidth={1.5} aria-hidden="true" />

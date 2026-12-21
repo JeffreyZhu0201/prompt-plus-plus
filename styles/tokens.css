@@ -26,7 +26,11 @@
   --success: #6e8064;
 
   /* —— 交互细节（浅色） —— */
-  --focus-ring: rgba(92, 107, 112, 0.45);
+  /* 焦点环使用实色 accent-500（对纸底 ≥4.5:1），--focus-halo 为柔光叠加（M4 a11y 调整） */
+  --focus-ring: var(--accent-500);
+  --focus-halo: rgba(92, 107, 112, 0.22);
+  /* 强调底（accent-050）上的文字：深色下换用提亮后的 accent-500，保证 ≥4.5:1 */
+  --accent-soft-text: var(--accent-600);
   --scrollbar-thumb: rgba(42, 40, 35, 0.12);
   --scrollbar-thumb-hover: rgba(42, 40, 35, 0.2);
   --overlay: rgba(22, 21, 18, 0.32);
@@ -129,7 +133,9 @@
   --warn: #c49a78;
   --success: #93a585;
 
-  --focus-ring: rgba(147, 170, 169, 0.5);
+  --focus-ring: var(--accent-500);
+  --focus-halo: rgba(147, 170, 169, 0.28);
+  --accent-soft-text: var(--accent-500);
   --scrollbar-thumb: rgba(233, 228, 216, 0.12);
   --scrollbar-thumb-hover: rgba(233, 228, 216, 0.2);
   --overlay: rgba(0, 0, 0, 0.5);

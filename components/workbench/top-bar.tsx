@@ -68,7 +68,7 @@ export function TopBar({ workspace, role }: TopBarProps) {
   }
 
   return (
-    <header className="workbench__topbar topbar" aria-label="工作台顶栏">
+    <header className="workbench__topbar topbar" role="banner" aria-label="工作台顶栏">
       <span className="topbar__brand type-heading">Prompt++</span>
 
       <DropdownMenu>
@@ -147,6 +147,16 @@ export function TopBar({ workspace, role }: TopBarProps) {
             <span className="topbar__user-label">{user?.name ?? '我的账号'}</span>
             {user?.email ? <span className="topbar__user-email">{user.email}</span> : null}
           </DropdownLabel>
+          <DropdownSeparator />
+          <DropdownItem onSelect={() => router.push('/settings/profile')}>个人资料</DropdownItem>
+          <DropdownItem onSelect={() => router.push('/settings/appearance')}>
+            外观与字号
+          </DropdownItem>
+          {role === 'owner' ? (
+            <DropdownItem onSelect={() => router.push(`/w/${workspace.slug}/settings`)}>
+              工作区设置
+            </DropdownItem>
+          ) : null}
           <DropdownSeparator />
           <DropdownItem
             icon={<LogOut size={14} strokeWidth={1.5} aria-hidden="true" />}

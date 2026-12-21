@@ -44,13 +44,14 @@ export function Toaster() {
   const toasts = useToastStore((state) => state.toasts);
 
   return (
-    <div className="toast-viewport" aria-live="polite">
+    <div className="toast-viewport" aria-live="polite" aria-atomic="false">
       {toasts.map((toast) => (
         <div
           key={toast.id}
           className="toast-root"
           data-tone={toast.tone}
           role={toast.tone === 'error' ? 'alert' : 'status'}
+          aria-atomic="true"
         >
           <span className="toast-message">{toast.message}</span>
         </div>

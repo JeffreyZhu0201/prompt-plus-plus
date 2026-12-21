@@ -87,7 +87,12 @@ export function EditorPane(props: EditorPaneProps) {
     : (headerState?.disabledReason ?? '正在载入编辑器…');
 
   return (
-    <section className="workbench__column workbench__editor" aria-label="详情与填写">
+    <section
+      id="workbench-editor"
+      tabIndex={-1}
+      className="workbench__column workbench__editor"
+      aria-label="详情与填写"
+    >
       <div className="column-header editor-column-header">
         <span className="column-header__title">详情</span>
         {prompt ? (

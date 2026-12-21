@@ -20,9 +20,9 @@ export const viewport: Viewport = {
 };
 
 /**
- * 首帧前写入 data-theme，避免深浅色闪白（PLAN §7.8）。
- * 存储键：pp:theme（light / dark / system；缺省跟随系统）。
- * M0 不引入 next-themes，token 已双主题就绪。
+ * 首帧前写入 data-theme 与 data-body-size，避免深浅色/字号闪动（PLAN §7.8 / §7.3）。
+ * 存储键：`pp:theme`（light / dark / system；缺省跟随系统）、`pp:bodySize`（13 / 14 / 16）。
+ * 与 `lib/appearance.ts` 的 firstFrameThemeScript 保持一致；不引入 next-themes。
  */
 const themeScript = `(function () {
   try {
@@ -32,8 +32,12 @@ const themeScript = `(function () {
       ((stored === null || stored === 'system') &&
         window.matchMedia('(prefers-color-scheme: dark)').matches);
     document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+    var bodySize = localStorage.getItem('pp:bodySize');
+    document.documentElement.dataset.bodySize =
+      bodySize === '13' || bodySize === '16' ? bodySize : '14';
   } catch (error) {
     document.documentElement.dataset.theme = 'light';
+    document.documentElement.dataset.bodySize = '14';
   }
 })();`;
 

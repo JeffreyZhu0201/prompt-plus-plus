@@ -26,6 +26,42 @@ body {
   color: var(--ink-900);
 }
 
+/* 字号偏好（PLAN §7.3）：只影响 body 与 lead；默认 14 使用 :root 的 14/24 与 16/28。 */
+html[data-body-size='13'] {
+  --type-body-size: 13px;
+  --type-body-line: 22px;
+  --type-lead-size: 15px;
+  --type-lead-line: 26px;
+}
+
+html[data-body-size='16'] {
+  --type-body-size: 16px;
+  --type-body-line: 26px;
+  --type-lead-size: 18px;
+  --type-lead-line: 30px;
+}
+
+/* 跳到主内容（键盘用户） */
+.skip-link {
+  position: fixed;
+  top: 8px;
+  left: 8px;
+  z-index: 120;
+  padding: 8px 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-xs);
+  background: var(--paper-000);
+  color: var(--ink-900);
+  font-family: var(--font-sans);
+  font-size: 13px;
+  line-height: 20px;
+  transform: translateY(-200%);
+}
+
+.skip-link:focus-visible {
+  transform: translateY(0);
+}
+
 :focus-visible {
   outline: 2px solid var(--focus-ring);
   outline-offset: 2px;
@@ -357,7 +393,7 @@ body {
   border: 1px solid var(--line-strong);
   border-radius: var(--radius-pill);
   background: var(--accent-050);
-  color: var(--accent-600);
+  color: var(--accent-soft-text);
   font-family: var(--font-sans);
   font-size: 12px;
   line-height: 16px;
@@ -735,12 +771,22 @@ body {
   line-height: 16px;
 }
 
+.version-row-item {
+  position: relative;
+}
+
 .version-row {
   display: flex;
+  width: 100%;
   height: 72px;
   flex-direction: column;
   gap: 4px;
   padding: 8px 12px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
   cursor: pointer;
 }
 
@@ -784,6 +830,7 @@ body {
 
 .version-row__meta {
   margin: 0;
+  display: block;
   color: var(--ink-400);
   font-family: var(--font-sans);
   font-size: 12px;
@@ -979,7 +1026,7 @@ button {
 
 .icon-btn--active {
   background: var(--accent-050);
-  color: var(--accent-600);
+  color: var(--accent-soft-text);
 }
 
 .btn-line--sm {
@@ -1164,6 +1211,11 @@ button {
   background: var(--paper-100);
 }
 
+.menu-item:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+}
+
 .menu-item[data-disabled] {
   color: var(--ink-400);
   cursor: not-allowed;
@@ -1267,7 +1319,7 @@ button {
 
 .appearance-option--active {
   background: var(--accent-050);
-  color: var(--accent-600);
+  color: var(--accent-soft-text);
 }
 
 .appearance-option__text {
@@ -2043,7 +2095,7 @@ button {
 .scope-btn--active {
   border-color: var(--line-strong);
   background: var(--accent-050);
-  color: var(--accent-600);
+  color: var(--accent-soft-text);
 }
 
 .template-row {
@@ -2071,7 +2123,7 @@ button {
   padding: 0 4px;
   border-radius: var(--radius-chip);
   background: var(--accent-050);
-  color: var(--accent-600);
+  color: var(--accent-soft-text);
   font-family: var(--font-sans);
   font-size: 11px;
   line-height: 16px;
@@ -2239,7 +2291,7 @@ button {
   border: 1px solid var(--line-strong);
   border-radius: var(--radius-chip);
   background: var(--accent-050);
-  color: var(--accent-600);
+  color: var(--accent-soft-text);
   font-family: var(--font-sans);
   font-size: 12px;
   line-height: 16px;
@@ -2580,7 +2632,7 @@ button {
 
 .rail-btn--active {
   background: var(--accent-050);
-  color: var(--accent-600);
+  color: var(--accent-soft-text);
 }
 
 .workbench__backdrop {
@@ -2840,7 +2892,7 @@ button {
   border: 1px solid var(--line-strong);
   border-radius: var(--radius-chip);
   background: var(--accent-050);
-  color: var(--accent-600);
+  color: var(--accent-soft-text);
   font-family: var(--font-mono);
   cursor: pointer;
 }
@@ -2883,7 +2935,7 @@ button {
   border: 1px solid var(--line-strong);
   border-radius: var(--radius-chip);
   background: var(--accent-050);
-  color: var(--accent-600);
+  color: var(--accent-soft-text);
   font-family: var(--font-mono);
   font-size: 12px;
   line-height: 16px;
@@ -3061,7 +3113,7 @@ button {
   border: 1px solid var(--line-strong);
   border-radius: var(--radius-chip);
   background: var(--accent-050);
-  color: var(--accent-600);
+  color: var(--accent-soft-text);
   font-family: var(--font-mono);
   font-size: 12px;
   line-height: 16px;
@@ -3161,7 +3213,7 @@ button {
   border: 1px solid var(--line-strong);
   border-radius: var(--radius-chip);
   background: var(--accent-050);
-  color: var(--accent-600);
+  color: var(--accent-soft-text);
   font-family: var(--font-mono);
   font-size: 12px;
   line-height: 16px;
@@ -3289,6 +3341,9 @@ button {
 }
 
 .version-row__delete {
+  position: absolute;
+  top: 8px;
+  right: 12px;
   display: inline-flex;
   width: 20px;
   height: 20px;
@@ -3307,8 +3362,15 @@ button {
     background-color var(--dur-1) var(--ease);
 }
 
-.version-row:hover .version-row__delete,
-.version-row:focus-within .version-row__delete,
+.version-row__delete-space {
+  display: inline-block;
+  width: 20px;
+  height: 20px;
+  flex: none;
+}
+
+.version-row-item:hover .version-row__delete,
+.version-row-item:focus-within .version-row__delete,
 .version-row__delete:focus-visible {
   opacity: 1;
 }
@@ -3369,4 +3431,296 @@ button {
   font-family: var(--font-mono);
   font-size: 12px;
   line-height: 18px;
+}
+
+/* ============================================================
+   M4：设置页（PLAN §2.1）——纸色 + 1px 线，无卡片墙
+   ============================================================ */
+
+.settings-shell {
+  min-height: 100dvh;
+  background: var(--paper-050);
+  color: var(--ink-900);
+}
+
+.settings-topbar {
+  display: flex;
+  height: var(--topbar-h);
+  align-items: center;
+  gap: 12px;
+  padding: 0 20px;
+  border-bottom: 1px solid var(--line);
+  background: var(--paper-050);
+}
+
+.settings-topbar__brand {
+  color: var(--ink-900);
+  text-decoration: none;
+}
+
+.settings-topbar__crumb {
+  color: var(--ink-500);
+}
+
+.settings-topbar__spacer {
+  flex: 1 1 auto;
+}
+
+.settings-layout {
+  display: grid;
+  width: 100%;
+  max-width: 960px;
+  margin: 0 auto;
+  padding: 32px 24px 64px;
+  grid-template-columns: 184px minmax(0, 1fr);
+  gap: 48px;
+}
+
+.settings-nav {
+  min-width: 0;
+}
+
+.settings-nav__list {
+  display: flex;
+  margin: 0;
+  padding: 0;
+  flex-direction: column;
+  gap: 2px;
+  border-left: 1px solid var(--line);
+  list-style: none;
+}
+
+.settings-nav__link {
+  display: flex;
+  min-height: 36px;
+  align-items: center;
+  margin-left: -1px;
+  padding: 6px 12px;
+  border-left: 2px solid transparent;
+  color: var(--ink-500);
+  font-family: var(--font-sans);
+  font-size: 13px;
+  line-height: 20px;
+  text-decoration: none;
+  transition:
+    background-color var(--dur-1) var(--ease),
+    color var(--dur-1) var(--ease);
+}
+
+.settings-nav__link:hover {
+  background: var(--paper-100);
+  color: var(--ink-900);
+}
+
+.settings-nav__link--active {
+  border-left-color: var(--accent-500);
+  background: var(--paper-100);
+  color: var(--ink-900);
+  font-weight: 500;
+}
+
+.settings-main {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 28px;
+  outline: none;
+}
+
+.settings-header {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-bottom: 20px;
+  border-bottom: 1px solid var(--line);
+}
+
+.settings-kicker {
+  margin: 0;
+  color: var(--ink-500);
+  letter-spacing: 0.08em;
+}
+
+.settings-lead {
+  margin: 0;
+  max-width: 560px;
+  color: var(--ink-700);
+}
+
+.settings-section {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding-bottom: 24px;
+  border-bottom: 1px solid var(--line);
+}
+
+.settings-section:last-of-type {
+  border-bottom: 0;
+}
+
+.settings-section__head {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.settings-section__title {
+  margin: 0;
+}
+
+.settings-section__hint {
+  margin: 0;
+  color: var(--ink-500);
+}
+
+.settings-fieldset {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.settings-options {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.settings-option {
+  position: relative;
+  display: flex;
+  min-height: 44px;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--line);
+  background: transparent;
+  color: var(--ink-900);
+  cursor: pointer;
+  transition: background-color var(--dur-1) var(--ease);
+}
+
+.settings-option:hover {
+  background: var(--paper-100);
+}
+
+.settings-option--active {
+  background: var(--paper-100);
+  box-shadow: inset 2px 0 0 var(--accent-500);
+}
+
+.settings-option:has(input:focus-visible) {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.settings-option input[type='radio'] {
+  flex: none;
+  margin: 0;
+  accent-color: var(--accent-600);
+}
+
+.settings-option__icon {
+  display: inline-flex;
+  flex: none;
+  color: var(--ink-500);
+}
+
+.settings-option__body {
+  display: flex;
+  min-width: 0;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.settings-option__label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-family: var(--font-sans);
+  font-size: 13px;
+  line-height: 20px;
+  font-weight: 500;
+}
+
+.settings-option__size {
+  color: var(--ink-500);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 400;
+}
+
+.settings-option__hint {
+  color: var(--ink-500);
+  font-family: var(--font-sans);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.settings-option__check {
+  flex: none;
+  color: var(--accent-600);
+}
+
+.settings-preview {
+  min-height: 0;
+}
+
+.settings-preview .editor-paragraph + .editor-paragraph {
+  margin-top: 8px;
+}
+
+.settings-form {
+  max-width: 480px;
+}
+
+.settings-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+
+.settings-value {
+  margin: 0;
+  color: var(--ink-900);
+}
+
+.settings-status {
+  color: var(--ink-500);
+  font-family: var(--font-sans);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.settings-feedback {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+@media (max-width: 767px) {
+  .settings-layout {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 24px;
+    padding: 20px 16px 48px;
+  }
+
+  .settings-nav__list {
+    flex-direction: row;
+    flex-wrap: wrap;
+    border-left: 0;
+    border-bottom: 1px solid var(--line);
+  }
+
+  .settings-nav__link {
+    margin-left: 0;
+    border-left: 0;
+    border-bottom: 2px solid transparent;
+  }
+
+  .settings-nav__link--active {
+    border-bottom-color: var(--accent-500);
+  }
 }

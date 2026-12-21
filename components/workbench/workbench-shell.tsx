@@ -346,8 +346,12 @@ export function WorkbenchShell({
 
   return (
     <>
-      <div
+      <a href="#workbench-editor" className="skip-link">
+        跳到编辑区
+      </a>
+      <main
         className="workbench"
+        aria-label="Prompt++ 工作台"
         data-version-drawer={versionDrawerOpen ? 'open' : 'closed'}
         data-mobile-panel={mobilePanel ?? 'none'}
       >
@@ -393,7 +397,7 @@ export function WorkbenchShell({
         />
         <ResponsiveRail />
         <div className="workbench__backdrop" onClick={closeOverlays} aria-hidden="true" />
-      </div>
+      </main>
 
       <NarrowNotice workspaceSlug={workspace.slug} />
 

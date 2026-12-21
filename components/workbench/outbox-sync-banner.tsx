@@ -11,8 +11,8 @@ export function OutboxSyncBanner({ userId, workspaceId }: { userId: string; work
   const outbox = useOutboxSync({ userId, workspaceId });
   if (outbox.online && outbox.pendingCount === 0) return null;
   return (
-    <div className="offline-banner" role="status">
-      <span>
+    <div className="offline-banner">
+      <span role="status" aria-live="polite">
         {!outbox.online ? '网络断开，草稿已保存在本地' : `${outbox.pendingCount} 条存档待同步`}
       </span>
       {outbox.online && outbox.pendingCount > 0 ? (

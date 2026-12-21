@@ -77,9 +77,9 @@ export function VersionPreview({ prompt, versionId, onExit }: VersionPreviewProp
 
   return (
     <>
-      <div className="preview-banner" role="status">
+      <div className="preview-banner">
         <span className="preview-banner__chip">{version ? `V${version.versionNo}` : '快照'}</span>
-        <span className="preview-banner__text">
+        <span className="preview-banner__text" role="status" aria-live="polite">
           {version
             ? `正在查看 V${version.versionNo} 快照 · ${formatAbsoluteTime(version.createdAt)}`
             : '正在查看快照'}

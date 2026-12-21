@@ -263,6 +263,7 @@ export function CategoryTree({
                 className="row-menu-btn"
                 aria-label={`${node.name} 的分类操作`}
                 title="分类操作"
+                tabIndex={selected ? 0 : -1}
                 onClick={(event) => event.stopPropagation()}
               >
                 <MoreHorizontal size={15} strokeWidth={1.5} aria-hidden="true" />

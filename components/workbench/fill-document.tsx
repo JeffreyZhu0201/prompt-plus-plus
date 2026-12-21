@@ -148,7 +148,6 @@ export function FillDocument({ prompt, userId, missingKeys = [] }: FillDocumentP
             aria-label={requiredLabel}
             aria-required={block.required}
             aria-invalid={missing || undefined}
-            aria-describedby={describedBy}
             title={block.hint ?? block.label}
             placeholder={requiredLabel}
             value={value}

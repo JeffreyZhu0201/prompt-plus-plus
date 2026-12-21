@@ -49,7 +49,22 @@ export function BlankPopover({
   onClose,
 }: BlankPopoverProps) {
   const panelRef = useRef<HTMLDivElement | null>(null);
+  const previousFocusRef = useRef<Element | null>(null);
   const [optionsText, setOptionsText] = useState(() => (meta.options ?? []).join('\n'));
+
+  // 打开时把焦点移入浮层，关闭时还给触发元素（键盘可达）
+  useEffect(() => {
+    if (!open) return;
+    previousFocusRef.current = document.activeElement;
+    const frame = window.requestAnimationFrame(() => {
+      panelRef.current?.querySelector<HTMLElement>('input, select, textarea, button')?.focus();
+    });
+    return () => {
+      window.cancelAnimationFrame(frame);
+      const previous = previousFocusRef.current;
+      if (previous instanceof HTMLElement && document.contains(previous)) previous.focus();
+    };
+  }, [open]);
 
   useEffect(() => {
     setOptionsText((meta.options ?? []).join('\n'));
