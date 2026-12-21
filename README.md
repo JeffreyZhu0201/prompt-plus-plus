@@ -2,7 +2,7 @@
 
 把提示词从「一次性聊天记录」变成「可复用、可填空、可版本化资产」的多用户工作台。
 
-当前完成 **M1：认证 + 数据模型 + 基础 API**。M0 的四栏视觉骨架、设计 token 与健康检查保持不变；M2 起接入真实工作台交互，M3 做编辑器与版本。里程碑与数据结构见 [PLAN.md](./PLAN.md)。
+当前完成 **M2：四栏工作台 UI**（真实分类树 / 模板列表 / 填写态 / 只读版本列、分类与模板 CRUD、URL 状态、响应式与深浅色）。M1 的认证、数据模型与 API 契约保持兼容；M3 负责编辑模式、CodeMirror、自动保存与「存档并复制」/版本预览。里程碑与数据结构见 [PLAN.md](./PLAN.md)。
 
 ## 已完成范围
 
@@ -16,6 +16,15 @@
   - 编译函数（`blocks` 与 `rawTemplate` 双向可逆）、zod 校验、统一错误包络；
   - 跨租户隔离：非成员读写一律 `404`，不泄露资源是否存在；
   - 单元测试 50 个、集成测试 34 个，以及 `npm run verify:m1` 端到端验收。
+- **M2**（四栏工作台 UI）：
+  - RSC 初始数据 + TanStack Query v5 水合；URL query（`c` / `p` / `q` / `sort` / `scope`）驱动分类、模板、搜索、排序与范围，刷新/分享/后退保持状态；
+  - 第 1 列分类树：3 层缩进、展开折叠、模板计数、选中态、右键与 `⋯` 菜单、新建顶级/子分类、重命名、上移/下移、移动到…、删除（reparent / archive 策略对话框）、`CATEGORY_NAME_TAKEN` 等中文提示；
+  - 第 2 列模板列表：标题/标签/描述/更新时间、workspace 全量搜索并按分类分组、排序（最近更新/最近复制/标题）、「含子 / 仅当前」、游标「加载更多」、空/错误/骨架态与空分类的「从其他分类移动」；
+  - 第 3 列填写态：text / short / long / select 空位输入、同 key 共享值、草稿落 `localStorage`（`pp:draft:{promptId}:{userId}`）；模板新建、编辑信息（标题/描述/分类/标签）、删除（乐观更新、失败回滚）；
+  - 第 4 列版本：首行常驻 `latest`、无快照空态「复制后会在这里留下第一条快照。」与只读快照列表（新增 `GET /api/v1/prompts/:id/versions`）；
+  - 响应式：≥1280 四列；1024–1279 第 4 列为右侧抽屉（列头「版本 (n)」）；768–1023 64px 图标轨 + 分类/模板浮层；<768 只读提示「请在桌面端编辑」；
+  - 外观菜单（浅色/深色/跟随系统，沿用 `pp:theme` 并写回 `/me` 偏好）、统一 Toast、⌘K 搜索聚焦、分类树与模板列表 ↑↓ 键盘导航、Esc 关闭抽屉/浮层；
+  - 已登录访问 `/`、`/login`、`/register` 自动跳转工作区；非成员访问工作台 404。
 
 ## 技术栈
 
@@ -23,7 +32,9 @@
 - Tailwind CSS v4（CSS 变量 token，见 `styles/tokens.css`）
 - MongoDB 7 + Mongoose 8（显式索引，`autoIndex: false`）
 - Auth.js v5（Credentials + JWT）、bcryptjs（cost 12）、zod
-- ESLint（flat config）+ Prettier + Vitest
+- TanStack Query v5（服务端状态/水合/乐观更新）、Zustand v5（UI 与草稿态）
+- Radix UI（Dialog / DropdownMenu / ContextMenu）、react-hook-form、lucide-react
+- ESLint（flat config）+ Prettier + Vitest + Testing Library（jsdom）
 - Docker Compose 开发栈（`node:20-alpine` + `mongo:7.0`）
 
 ## 目录
@@ -44,13 +55,16 @@ auth.ts                          Auth.js 配置（JWT、cookie、回调）
 middleware.ts                    注入 x-pathname，供登录后跳回
 components/
 ├─ auth/                         登录/注册表单
-└─ workbench/                    四栏骨架与退出按钮
+└─ workbench/                    四栏工作台（分类树、模板列表、填写态、版本、对话框、响应式）
+stores/workbench-store.ts        工作台 UI 状态（选中镜像、折叠、草稿、抽屉/浮层、模板对话框）
 lib/
 ├─ api/                          错误包络、handler、分页、DTO
 ├─ auth/                         session、guards、注册、密码、限流
 ├─ db/                           Mongoose 连接、7 个模型、索引
 ├─ prompt/                       blocks / compile 纯函数
+├─ query/                        TanStack Query keys / 函数 / 乐观更新辅助
 ├─ schemas/                      zod 输入 schema
+├─ workbench/                    工作台 URL 状态、分类树纯函数、日期与 DTO 类型
 └─ services/                     workspaces / categories / prompts / versions
 scripts/
 ├─ db-indexes.ts                 npm run db:indexes
@@ -59,7 +73,7 @@ scripts/
 └─ verify-m1.mjs                 npm run verify:m1
 migrations/                      迁移列表（含 baseline）
 tests/
-├─ unit/                         编译、限流、token、布局等纯测试
+├─ unit/                         编译、限流、token、布局、URL 状态、组件/交互渲染测试
 ├─ integration/                  真实 Mongo 下的跨租户与 API 契约测试
 └─ setup.ts                      测试环境变量
 styles/tokens.css                浅色/深色设计 token
@@ -154,35 +168,36 @@ app 源码通过 bind mount 挂载，`node_modules` 与 `.next` 使用匿名卷�
 
 常见错误码：`UNAUTHENTICATED`(401)、`FORBIDDEN`(403)、`NOT_FOUND`(404)、`VALIDATION_FAILED`(400)、`LIMIT_EXCEEDED`(413)、`REV_REQUIRED`(400)、`REV_CONFLICT`(409)、`CATEGORY_NAME_TAKEN`(409)、`CATEGORY_NOT_EMPTY`(409)、`EMAIL_TAKEN`(409)、`INVALID_CREDENTIALS`(401)。
 
-| 方法   | 路径                          | 权限                  | 说明                                                        |
-| ------ | ----------------------------- | --------------------- | ----------------------------------------------------------- |
-| POST   | `/api/v1/auth/register`       | 公开                  | 注册并创建租户；`201`，设置会话 cookie                      |
-| POST   | `/api/v1/auth/login`          | 公开                  | 登录；返回 `{ user, workspaces, redirectTo }` 并设置 cookie |
-| POST   | `/api/v1/auth/logout`         | 登录                  | `204`，清除会话 cookie                                      |
-| GET    | `/api/v1/me`                  | 登录                  | 当前用户、工作区列表、偏好                                  |
-| PATCH  | `/api/v1/me`                  | 登录                  | 修改昵称等资料                                              |
-| POST   | `/api/v1/me/password`         | 登录                  | 校验当前密码后改密；`204`                                   |
-| GET    | `/api/v1/workspaces`          | 登录                  | 当前用户的工作区列表                                        |
-| POST   | `/api/v1/workspaces`          | 登录                  | 新建工作区并成为 owner                                      |
-| GET    | `/api/v1/workspaces/:id`      | 成员                  | 工作区详情与成员数                                          |
-| PATCH  | `/api/v1/workspaces/:id`      | owner                 | 改名、默认分类等设置                                        |
-| GET    | `/api/v1/categories`          | 成员（`workspaceId`） | 分类树                                                      |
-| POST   | `/api/v1/categories`          | owner / editor        | 新建分类；最多 3 层                                         |
-| PATCH  | `/api/v1/categories/:id`      | owner / editor        | 改名或移动；重名/成环返回 409/400                           |
-| DELETE | `/api/v1/categories/:id`      | owner / editor        | `strategy=reparent\|archive`；非空且无策略 → 409            |
-| GET    | `/api/v1/prompts`             | 成员（`workspaceId`） | 列表、搜索、分类过滤、游标分页                              |
-| POST   | `/api/v1/prompts`             | owner / editor        | 新建模板（`blocks` 或 `rawTemplate`）                       |
-| GET    | `/api/v1/prompts/:id`         | 成员                  | 模板详情                                                    |
-| PATCH  | `/api/v1/prompts/:id`         | owner / editor        | 必须带 `rev`；不匹配 → `409 REV_CONFLICT`                   |
-| DELETE | `/api/v1/prompts/:id`         | owner / editor        | 软删除；`204`                                               |
-| POST   | `/api/v1/prompts/:id/compile` | 成员                  | 返回 `compiledText`、`missing`、`charCount`、`warnings`     |
+| 方法   | 路径                           | 权限                  | 说明                                                        |
+| ------ | ------------------------------ | --------------------- | ----------------------------------------------------------- |
+| POST   | `/api/v1/auth/register`        | 公开                  | 注册并创建租户；`201`，设置会话 cookie                      |
+| POST   | `/api/v1/auth/login`           | 公开                  | 登录；返回 `{ user, workspaces, redirectTo }` 并设置 cookie |
+| POST   | `/api/v1/auth/logout`          | 登录                  | `204`，清除会话 cookie                                      |
+| GET    | `/api/v1/me`                   | 登录                  | 当前用户、工作区列表、偏好                                  |
+| PATCH  | `/api/v1/me`                   | 登录                  | 修改昵称等资料                                              |
+| POST   | `/api/v1/me/password`          | 登录                  | 校验当前密码后改密；`204`                                   |
+| GET    | `/api/v1/workspaces`           | 登录                  | 当前用户的工作区列表                                        |
+| POST   | `/api/v1/workspaces`           | 登录                  | 新建工作区并成为 owner                                      |
+| GET    | `/api/v1/workspaces/:id`       | 成员                  | 工作区详情与成员数                                          |
+| PATCH  | `/api/v1/workspaces/:id`       | owner                 | 改名、默认分类等设置                                        |
+| GET    | `/api/v1/categories`           | 成员（`workspaceId`） | 分类树                                                      |
+| POST   | `/api/v1/categories`           | owner / editor        | 新建分类；最多 3 层                                         |
+| PATCH  | `/api/v1/categories/:id`       | owner / editor        | 改名或移动；重名/成环返回 409/400                           |
+| DELETE | `/api/v1/categories/:id`       | owner / editor        | `strategy=reparent\|archive`；非空且无策略 → 409            |
+| GET    | `/api/v1/prompts`              | 成员（`workspaceId`） | 列表、搜索、分类过滤、游标分页                              |
+| POST   | `/api/v1/prompts`              | owner / editor        | 新建模板（`blocks` 或 `rawTemplate`）                       |
+| GET    | `/api/v1/prompts/:id`          | 成员                  | 模板详情                                                    |
+| PATCH  | `/api/v1/prompts/:id`          | owner / editor        | 必须带 `rev`；不匹配 → `409 REV_CONFLICT`                   |
+| DELETE | `/api/v1/prompts/:id`          | owner / editor        | 软删除；`204`                                               |
+| POST   | `/api/v1/prompts/:id/compile`  | 成员                  | 返回 `compiledText`、`missing`、`charCount`、`warnings`     |
+| GET    | `/api/v1/prompts/:id/versions` | 成员                  | 版本摘要列表（游标分页，不含 `compiledText`；M2 第 4 列）   |
 
 说明：
 
 - 所有查询都带 `workspaceId`；关联 id 必须属于同一工作区，否则 404。
 - 列表使用游标分页：响应 `{ items, nextCursor }`，非法游标返回 `400`。
 - 模板保存同时维护有序 `blocks` 与 `rawTemplate` 镜像，重复占位符共享同一值，未知 key 产生 warning。
-- 版本只读预览（`ModelVersion` 模型与索引已就绪），版本列表/预览接口属于 M3。
+- 版本列表 `GET /api/v1/prompts/:id/versions` 为 M2 只读接口；版本写入（复制建档）、详情/预览（`v`）与删除属于 M3。
 
 ## 环境变量
 
@@ -288,11 +303,47 @@ PLAN 在 1280–1439 指定 `216 + 320 + ≥520 + 320`，再加三根 1px 竖线
 - 模板 PATCH 同时支持块编辑与纯 `rawTemplate` 输入；纯 raw 输入会复用已有块 id 与 blank 元数据，保证 `parse(render(x)) === x`。
 - 提示词列表额外支持 `sort=updatedAt|createdAt|title` 与 `order=asc|desc`（PLAN 只要求游标分页）。
 - `lib/db/mongoose.ts` 移除 `server-only` 标记，使 `db:indexes` / `db:seed` / `migrate` 脚本可以复用同一连接层；数据库层仍只在服务端/脚本中使用。
-- 版本列表/预览接口未实现（M3），但 `PromptVersion` 模型、唯一索引与按租户读取的服务函数已就绪。
+- 版本读取：M2 新增只读列表 `GET /api/v1/prompts/:id/versions`（游标分页，不返回 `compiledText`）；版本预览（`v`）、删除、写入快照与对照 `blocks` 仍属 M3。
+- 分类删除：当无模板但仍有子分类时，无策略也返回 `409 CATEGORY_NOT_EMPTY`；`reparent` 会把子分类移到父级/默认分类（无落点时提升为顶级），不再遗留孤儿分类。
+- 向下兼容：M1 的 84 个测试全部保留并通过，新增 M2 测试后共 **129** 个（单元/组件 93 + 集成 36）。
 
-## 下一步（M2）
+## M2 实现说明（四栏工作台）
 
-- 中间列接入真实分类树与模板列表，复用 `lib/services`，不再使用占位数据；
-- 前端会话与工作区切换接 `/api/v1/me`、`/api/v1/workspaces`；
-- 新建/编辑模板先走 M1 契约；版本写入与编辑器留到 M3；
-- 列表滚动加载直接消费 `nextCursor`。
+### 数据流与状态
+
+- `app/(app)/w/[workspaceSlug]/page.tsx` 在服务端校验会话 / slug / 成员身份（非成员 404），解析 URL query 后复用 `lib/services` 取：分类树、模板列表首页、选中模板详情、版本列表首页、`me`（用户 + 工作区列表），用与客户端相同的 query key `setQueryData`，经 `HydrationBoundary` 水合。
+- TanStack Query 负责服务端数据（分类、模板列表无限分页、模板详情、版本、`me`），失效策略：模板/分类变更后失效对应列表与分类树（模板正文/计数），删除/编辑使用 `onMutate` 快照 + 回滚实现乐观更新（`lib/query/client.ts` 的 `patchCachedPrompt` / `removeCachedPrompt`）。
+- Zustand v5 负责 UI 状态：选中分类/模板镜像（URL 是真源）、树折叠、空位草稿、响应式抽屉/浮层、搜索聚焦/关闭信号、模板对话框状态。草稿同步到 `localStorage`（`pp:draft:{promptId}:{userId}`），分类记忆使用 `pp:last-category:{workspaceId}`。
+- URL 参数：`c`（分类）、`p`（模板）、`q`（搜索词）、`sort`（`updatedAt|copyCount|title`）、`scope=self`（仅当前分类，缺省含子分类）；`v` 在 M2 暂不支持，带 `v` 进入时提示并清除。切换分类/模板/搜索/排序/范围均先本地更新获得即时反馈，再 `router.replace(..., { scroll: false })`；RSC 返回只接受与当前地址栏一致的状态，避免旧导航响应覆盖自动选择。⌘K（或 Ctrl+K）聚焦列头搜索，Esc 关闭响应式浮层/抽屉。
+- 深链与回退：无效 `c` 回退默认分类（`settings.defaultCategoryId` → 第一根分类）并提示「内容不存在或已删除」；无 `c` 时先读上次分类，仍无则用默认分类；`p` 无效或模板 404 时回退列表首个模板并提示。
+- 搜索为 workspace 全量（标题/描述/标签，服务端 `$regex`），结果按分类分组显示；正常列表为当前分类（含子分类，可切换仅当前），默认按最近更新。
+
+### 响应式实现（CSS 媒体查询 + Zustand）
+
+| 档位      | 布局                                                                                  |
+| --------- | ------------------------------------------------------------------------------------- |
+| ≥1440     | 四列 `240 / 320 / minmax(520,1fr) / 340`，三根 1px 竖线                               |
+| 1280–1439 | 四列 `216 / 320 / minmax(0,1fr) / 320`（沿用 M0 已确认偏差）                          |
+| 1024–1279 | 三列 `216 / 296 / minmax(0,1fr)`，第 4 列固定右侧抽屉（宽 360），列头「版本 (n)」打开 |
+| 768–1023  | `64px` 图标轨 + 内容列；分类树 / 模板列表为左侧浮层（宽 ≤320），版本同为右侧抽屉      |
+| <768      | 仅显示「请在桌面端编辑」只读提示（隐藏工作台）                                        |
+
+- 抽屉/浮层用 `data-version-drawer` / `data-mobile-panel` 驱动，带半透明遮罩、Esc/遮罩点击关闭；隐藏状态使用 `visibility: hidden` 移出 Tab 顺序。1440×900 与 1280×800 无横向滚动（`overflow: hidden` / `overflow-x: hidden` + 第 3 列 `minmax(0,1fr)`）。
+- 深浅色：沿用 `pp:theme` 与首帧 `data-theme` 脚本；新增组件全部只使用既有 CSS token，无新增色板、无渐变、无 >4px 大圆角；弹窗/菜单/Toast 仅使用 `--shadow-float`。
+
+### 与 PLAN / 选型的具体取舍
+
+- **首屏 JS 预算**：生产构建工作台 First Load JS 为 **176 kB gzip**（≤180 kB）。为此：`TemplateDialogs`、分类三个对话框、`MoveTemplateDialog` 用 `next/dynamic` 懒加载；未引入 date-fns（用约 50 行本地日期格式化替代）；Toast 用 Zustand + 原生 DOM，Tooltip 用原生 `title`，外观菜单改用 Radix DropdownMenu；因此 `package.json` 不保留 `date-fns`、`@radix-ui/react-toast`、`@radix-ui/react-tooltip`、`@radix-ui/react-popover`（实际只引入用到的依赖）。
+- **新增依赖**：`@tanstack/react-query`、`zustand`、`@radix-ui/react-dialog`、`@radix-ui/react-dropdown-menu`、`@radix-ui/react-context-menu`、`react-hook-form`、`lucide-react`；devDependencies 增加 `@testing-library/react`、`@testing-library/dom`、`jsdom`。
+- **M2 边界**：第 3 列编辑模式开关禁用并标注「M3 提供」；底部「仅复制 / 存档并复制」保留完整视觉规格但禁用；CodeMirror、自动保存、409 冲突横幅、版本预览与写入（`POST /copies`）、outbox 均留到 M3；第 4 列快照只读、不可点击预览。
+- **分类删除语义**：有模板或子分类时要求策略；`reparent` 将直属模板移到父级/默认分类、子分类上移；`archive` 软删除整棵子树。
+- **Vitest 5 缓存**：本机项目目录为受限挂载盘，`vitest.config.ts` 将 `cacheDir` / `fsModuleCachePath` 指向 `/tmp/promptpp-vitest-cache-m2`，并设置 `oxc.jsx.runtime = 'automatic'` 以支持 TSX 组件测试。
+- **验证方式**：`typecheck`、`lint`、`format:check`、`test`（129）、生产 `next build`（在 /tmp 副本执行，沙箱挂载目录无法清理 `.next`）；用生产构建 + 临时 MongoDB 走 HTTP 验证未登录 307 → /login、注册 → 工作台 SSR 200、四栏与模板/空位渲染、非成员 404、无效深链回退、`/versions` 空列表。未引入 Playwright / 真实浏览器，1440/1280/1024 档以 CSS 规则与静态算术测试校验，未做像素截图比对。
+
+## 下一步（M3）
+
+- 第 3 列编辑模式开关与状态机（FILL / EDIT / SAVING / CONFLICT / PREVIEW）；
+- CodeMirror 6 源码编辑器、`{{key}}` token 装饰与空位元数据浮层、空位清单；
+- 600ms 防抖自动保存（PATCH 带 `rev`）、409 冲突横幅、多标签页兜底；
+- 「存档并复制」/「仅复制」：客户端编译、剪贴板与兜底弹层、`POST /copies`、outbox；
+- 版本快照写入与去重、第 4 列行点击预览（`v`）与删除、快照文本复制。
