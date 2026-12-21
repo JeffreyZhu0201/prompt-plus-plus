@@ -1,0 +1,110 @@
+/**
+ * 工作台前端使用的最小 DTO 视图（与 lib/api/dto.ts 的 JSON 结构一致）。
+ * 仅类型：不把任何服务端运行时模块带进客户端 bundle。
+ */
+
+export type Role = 'owner' | 'editor' | 'viewer';
+
+export type PromptSort = 'updatedAt' | 'copyCount' | 'title';
+export type PromptScope = 'children' | 'self';
+
+export type CategoryNode = {
+  id: string;
+  parentId: string | null;
+  name: string;
+  path: string;
+  depth: number;
+  sortOrder: number;
+  templateCount: number;
+  children: CategoryNode[];
+};
+
+export type PromptSummary = {
+  id: string;
+  categoryId: string;
+  title: string;
+  description: string;
+  tags: string[];
+  status: string;
+  rev: number;
+  lastVersionNo: number;
+  copyCount: number;
+  lastCopiedAt: string | null;
+  createdAt: string | null;
+  updatedAt: string | null;
+};
+
+export type BlankInput = 'short' | 'long' | 'select';
+
+export type PromptBlock =
+  | { id?: string; type: 'text'; text: string }
+  | {
+      id?: string;
+      type: 'blank';
+      key: string;
+      label: string;
+      hint?: string;
+      input: BlankInput;
+      options?: string[];
+      required: boolean;
+      maxLength?: number;
+      defaultValue?: string;
+    };
+
+export type PromptDetail = PromptSummary & {
+  blocks: PromptBlock[];
+  rawTemplate: string;
+  versionCounter: number;
+};
+
+export type PromptListResponse = {
+  items: PromptSummary[];
+  nextCursor: string | null;
+};
+
+export type VersionSummary = {
+  id: string;
+  templateId: string;
+  versionNo: number;
+  charCount: number;
+  createdAt: string | null;
+  createdBy: string | null;
+};
+
+export type VersionListResponse = {
+  items: VersionSummary[];
+  nextCursor: string | null;
+};
+
+export type UserInfo = {
+  id: string;
+  email: string;
+  name: string;
+  avatarColor: string;
+  locale: string;
+  theme: string;
+  bodySize: number;
+  status: string;
+  lastLoginAt: string | null;
+  createdAt: string | null;
+  updatedAt: string | null;
+};
+
+export type WorkspaceItem = {
+  id: string;
+  name: string;
+  slug: string;
+  role: Role;
+};
+
+export type MeResponse = {
+  user: UserInfo;
+  workspaces: WorkspaceItem[];
+  preferences: { theme: string; bodySize: number };
+};
+
+export type WorkspaceInfo = {
+  id: string;
+  name: string;
+  slug: string;
+};

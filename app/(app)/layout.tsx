@@ -2,6 +2,7 @@ import { headers } from 'next/headers';
 import { redirect } from 'next/navigation';
 import type { ReactNode } from 'react';
 
+import { Providers } from '@/components/providers';
 import { getSessionUser } from '@/lib/auth/session';
 
 /**
@@ -15,5 +16,5 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
     const pathname = requestHeaders.get('x-pathname') ?? '/';
     redirect(`/login?next=${encodeURIComponent(pathname)}`);
   }
-  return <>{children}</>;
+  return <Providers>{children}</Providers>;
 }
