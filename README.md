@@ -2,7 +2,7 @@
 
 把提示词从「一次性聊天记录」变成「可复用、可填空、可版本化资产」的多用户工作台。
 
-当前完成 **M3：编辑、存档与复制**（编辑模式状态机、CodeMirror 6 源码编辑器、600ms 自动保存与 rev 乐观锁、冲突横幅、「存档并复制」/「仅复制」、outbox、版本快照与只读预览）。M1/M2 的认证、数据模型、API 契约与四栏工作台保持兼容；里程碑与数据结构见 [PLAN.md](./PLAN.md)。
+当前完成 **M4：打磨与部署**（深浅色/字号偏好与设置页、无障碍审计与对比度单测、注册时复制 6 条内置模板、生产 Dockerfile / compose / nginx / 备份恢复脚本与 [RUNBOOK](./docs/RUNBOOK.md)）。M1–M3 的认证、API 契约、四栏工作台、编辑与存档复制保持兼容；里程碑与数据结构见 [PLAN.md](./PLAN.md)。
 
 ## 已完成范围
 
@@ -35,6 +35,11 @@
   - 断网/超时 8s → 文本已复制、存档入 `localStorage` outbox（`pp:outbox:{userId}`，携带 `clientRequestId`），恢复网络/定时/下次操作自动补存档并刷新第 4 列与 `copyCount`；断网横幅；
   - 第 4 列：首行常驻 `latest`、快照行（V 编号 / 相对时间 / 字数 / 使用次数）、点击进入第 3 列只读预览（顶部 32px 横幅「正在查看 V{n} 快照 · 时间」+ 返回 latest；预览态仅「复制此快照文本」）；删除快照二次确认 + 软删除；新版本 2s 高亮；
   - 首屏 JS 保持 **178 kB gzip**（≤180 kB）：编辑会话/复制/outbox/预览与 CodeMirror 均在异步 chunk，首屏由静态外壳渲染 RSC 填写态。
+- **M4**（打磨与部署）：
+  - **外观与设置**：新增 `/settings/appearance`（浅色 / 深色 / 跟随系统 + 正文 13/14/16px）、`/settings/profile`（昵称、修改密码、退出）、`/w/[workspaceSlug]/settings`（owner 改名、查看 slug/成员数，非 owner 只读提示）；顶栏账号菜单增加入口；外观菜单与设置页共用 `lib/appearance.ts`，沿用 `pp:theme` 并新增 `pp:bodySize` 首帧脚本（无闪白），字号只影响 body / lead；`/me` 偏好新设备登录时在本地无记录时自动同步；
+  - **无障碍**：工作台 `<main>` + 顶栏 `banner` 地标与「跳到编辑区」跳转链接；焦点环提升为实色 `accent-500`（对纸底 ≥4.5:1）+ 柔光 `--focus-halo`；深色下强调底文字改用 `--accent-soft-text`（≥4.5:1）；版本快照行去掉「按钮套按钮」；菜单与空位浮层的键盘焦点、Esc 关闭，以及 Radix Dialog 的标题/描述/焦点陷阱；`aria-live`/`role=status|alert`、`prefers-reduced-motion`、`sr-only`、表单 label 与 `aria-invalid` 回归；新增 `tests/unit/m4-a11y-contrast.test.ts` 静态计算深浅色对比度；
+  - **内置 6 条模板**：周报生成 / 商品文案 / 邮件润色 / 会议纪要 / 面试题 / 小红书文案（`lib/seed/templates.ts`，含固定文本、必填/可选 blank、input 类型、label/hint/选项与默认值）；注册时通过 `installBuiltinTemplates` **复制到新用户自己的 workspace**（保留租户隔离，不新建全局共享工作区）；`db:seed` 仍写演示工作区，幂等；
+  - **生产部署**：`docker/Dockerfile`（多阶段 → Next standalone → 非 root `nextjs`）、`compose.prod.yml`（app / mongo / nginx；mongo 不暴露端口；健康检查；restart、内存限制、日志轮转；`env_file: .env.prod`；可选 `tools` profile 跑索引/迁移）、`docker/nginx.conf`（80→443 301、TLS 挂载、HSTS 等安全头、gzip、反代 app:3000、`/api/health` 透传）、`docker/mongo-init.sh`、`docker/certs/README.md`、`.env.prod.example`；`scripts/verify-prod.sh`（config → up → https 200 → HTTP 301 → Mongo 停机 503 → 恢复 200）；`scripts/backup.sh` / `restore.sh`（`--yes` 确认）/ `verify-backup-drill.sh`；运维手册 [docs/RUNBOOK.md](./docs/RUNBOOK.md)。
 
 ## 技术栈
 
@@ -56,7 +61,9 @@ app/
 ├─ (marketing)/page.tsx          落地页
 ├─ (auth)/login|register/        登录、注册页
 ├─ (app)/layout.tsx              会话守卫（未登录 → /login?next=）
+├─ (app)/settings/               个人资料 / 外观与字号（layout 含设置导航）
 ├─ (app)/w/[workspaceSlug]/      工作台（校验工作区成员）
+│  └─ settings/page.tsx          工作区设置（owner 改名/查看 slug）
 └─ api/
    ├─ health/route.ts            健康检查
    ├─ auth/[...nextauth]/        Auth.js 路由
@@ -64,7 +71,9 @@ app/
 auth.ts                          Auth.js 配置（JWT、cookie、回调）
 middleware.ts                    注入 x-pathname，供登录后跳回
 components/
+├─ appearance-sync.tsx           账号外观偏好 → localStorage（本地无记录时）
 ├─ auth/                         登录/注册表单
+├─ settings/                     设置页导航、外壳、外观/资料/工作区表单
 └─ workbench/                    四栏工作台（分类树、模板列表、填写态、版本、对话框、响应式）
 stores/workbench-store.ts        工作台 UI 状态（选中镜像、折叠、草稿、抽屉/浮层、模板对话框）
 lib/
@@ -74,21 +83,34 @@ lib/
 ├─ prompt/                       blocks / compile 纯函数
 ├─ query/                        TanStack Query keys / 函数 / 乐观更新辅助
 ├─ schemas/                      zod 输入 schema
+├─ seed/                         6 条内置模板定义 + installBuiltinTemplates（注册/seed 共用）
 ├─ workbench/                    工作台 URL 状态、分类树纯函数、日期与 DTO 类型
+├─ appearance.ts                 主题/字号偏好读写与首帧逻辑（客户端共享）
 └─ services/                     workspaces / categories / prompts / versions / copies
 scripts/
 ├─ db-indexes.ts                 npm run db:indexes
-├─ db-seed.ts                    npm run db:seed
+├─ db-seed.ts                    npm run db:seed（演示工作区；幂等）
 ├─ migrate.ts                    npm run migrate / migrate:status
-└─ verify-m1.mjs                 npm run verify:m1
+├─ verify-m1.mjs                 npm run verify:m1
+├─ verify-prod.sh                npm run verify:prod（生产栈一键验收）
+├─ backup.sh / restore.sh        备份 / 恢复（restore 需 --yes）
+└─ verify-backup-drill.sh        npm run backup:drill -- --yes（备份→清库→恢复→核对）
 migrations/                      迁移列表（含 baseline）
 tests/
 ├─ unit/                         编译、限流、token、布局、URL 状态、组件/交互渲染测试
 ├─ integration/                  真实 Mongo 下的跨租户与 API 契约测试
 └─ setup.ts                      测试环境变量
 styles/tokens.css                浅色/深色设计 token
-docker/Dockerfile.dev            开发镜像
-compose.yml                      app + mongo (+ mongo-express profile=tools)
+docker/
+├─ Dockerfile.dev                开发镜像
+├─ Dockerfile                    生产多阶段镜像（standalone、非 root）
+├─ nginx.conf                    生产反代（TLS/301/安全头/gzip/健康透传）
+├─ mongo-init.sh                 首次启动创建 app 账号（readWrite promptpp）
+└─ certs/                        TLS 挂载目录（证书不提交；含说明）
+compose.yml                      开发：app + mongo (+ mongo-express profile=tools)
+compose.prod.yml                 生产：app + mongo + nginx (+ tools profile)
+docs/RUNBOOK.md                  上线、证书续期、备份恢复、故障排查、回滚
+migrations/                      迁移列表（含 baseline）
 ```
 
 ## 本地开发
@@ -230,7 +252,16 @@ app 源码通过 bind mount 挂载，`node_modules` 与 `.next` 使用匿名卷�
 | `SEED_PASSWORD`           | ❌   | 默认 `promptpp-seed-2026`，仅本地演示                                                      |
 | `NEXT_TELEMETRY_DISABLED` | ❌   | 建议 `1`                                                                                   |
 
-生产环境的 Mongo 账号、`APP_URL`、SMTP 等变量在 M4 部署时补齐（见 PLAN §8.6）。
+生产环境使用 `.env.prod`（从 `.env.prod.example` 复制，已被 `.gitignore` 忽略）：
+
+| 变量                  | 必填 | 说明                                                      |
+| --------------------- | ---- | --------------------------------------------------------- |
+| `APP_URL`             | ✅   | 外部可访问的 `https://` 地址（compose 注入为 `AUTH_URL`） |
+| `AUTH_SECRET`         | ✅   | ≥32 字节随机；轮换会使全部会话失效                        |
+| `MONGO_ROOT_PASSWORD` | ✅   | Mongo root 密码（初始化、健康检查、备份脚本使用）         |
+| `MONGO_APP_PASSWORD`  | ✅   | 应用账号 `app` 密码（仅 `readWrite` 于 `promptpp`）       |
+
+`.env.prod` 只放在部署主机，不提交；`.env.prod.example` 仅占位。
 
 ## 健康检查
 
@@ -272,9 +303,9 @@ npm run test -- tests/unit
 npm run test -- tests/integration
 ```
 
-- **单元测试**（不需要数据库）：编译 20+ fixtures（转义 `{{`、重复 key、未知 key、emoji、CRLF、空 blank、中文、超长、`parse(render(x)) === x`）、token bucket、设计 token、四栏布局。
+- **单元测试**（不需要数据库）：编译 20+ fixtures（转义 `{{`、重复 key、未知 key、emoji、CRLF、空 blank、中文、超长、`parse(render(x)) === x`）、token bucket、设计 token、四栏布局；M4 新增 6 条模板结构/编译、深浅色对比度静态计算（读取 `styles/tokens.css`）、首帧/外观/资料表单与 Dialog 可访问性测试。
 - **集成测试**：优先启动 `mongodb-memory-server`；若环境不能下载/运行 Mongo，可用 `MONGODB_URI_TEST` 指向本地库。两者都不可用时，集成用例会**显式 skip 并在输出中给出原因**，不会伪造通过。
-- 集成覆盖：7 个跨租户读写场景（分类读/写、模板读/写/删、版本读、编译均 404）、API 契约（成功与 400/401/403/404/409/413/429）、登录限流、注册唯一冲突、分类深度/重名/移动/删除策略、rev 冲突与游标分页；M3 新增 `tests/integration/copies.test.ts` 13 个用例（去重/新版本/409/必填/413/硬软上限/幂等回放/跨租户与 viewer 权限/限流/详情/软删除/duplicate/hash 向量）。
+- 集成覆盖：7 个跨租户读写场景（分类读/写/模板读/写/删、版本读、编译均 404）、API 契约（成功与 400/401/403/404/409/413/429）、登录限流、注册唯一冲突、分类深度/重名/移动/删除策略、rev 冲突与游标分页；M3 `tests/integration/copies.test.ts` 13 个用例（去重/新版本/409/必填/413/硬软上限/幂等回放/跨租户与 viewer 权限/限流/详情/软删除/duplicate/hash 向量）；M4 `tests/integration/register-builtin.test.ts` 验证新注册用户获得 6 条属于自身 workspace 的模板、分类计数正确、跨租户读 404、重复注册不重复插入。
 - M3 单元/组件（63 个）：编辑状态机全部迁移与守卫、`{{key}}` token 扫描与转义、草稿 blocks 派生与限额、`runCopyOnly`/`runSaveAndCopy` 顺序与失败分支、剪贴板与 outbox、CodeMirror token 高亮/IME 暂停、ActionBar/ModeSwitch/ConflictBanner/BlankChecklist/FillDocument 只读预览、VersionPane 预览/删除/高亮、EditorBody 端到端组件流（必填、存档并复制、仅复制零请求、兜底弹层、键盘、预览、元数据编辑 + 防抖自动保存、⌘S、409 载入最新/另存副本、断网 outbox + 自动补存档）、EditorPane 静态首屏 + 动态 chunk 切换。
 - Vitest 配置把 `next/server` 与 `server-only` 映射到测试替身，`next-auth`/`@auth/core` 内联转换。
 
@@ -399,10 +430,70 @@ PLAN 在 1280–1439 指定 `216 + 320 + ≥520 + 320`，再加三根 1px 竖线
   - 生产构建在 `/tmp` 副本完成（沙箱挂载盘无法清理 `.next`）：工作台 First Load JS **178 kB gzip**；
   - 用生产构建 + 临时 `mongodb-memory-server` 启动 `next start` 走真实 HTTP：注册 → 建模板 → 存档 V1 → 同内容去重 copyCount=2 → 不同内容 V2 → 旧 rev 409 → 必填 400 → 跨租户 404 → 列表/详情（hash 对照）→ PATCH 后旧 rev 409 / 新 rev V3 → duplicate → 删除 V1 后 404/列表排除 → 工作台 SSR HTML 含首屏填写态与编辑开关 → 未登录 307 跳转 / copies 401，全部通过；真实浏览器像素级/剪贴板手势路径未用 Playwright 验证（组件测试覆盖了剪贴板 API 成功/拒绝/兜底、outbox、预览与状态机）。
 
-## 下一步（M4）
+## M4 实现说明（打磨与部署）
 
-- 深色模式精修、外观设置与字号偏好；a11y 审计（对比度、焦点、aria-live、reduced-motion）；
-- 生产 compose + nginx + TLS 文档与备份脚本；
-- 6 条种子模板（周报、商品文案、邮件润色、会议纪要、面试题、小红书文案）；
-- 运维文档、故障排查、回滚步骤；
-- 可选增强：`PromptDraft` 落库跨设备续填、`GET /copies` 使用记录、`@tanstack/react-virtual` 版本列表虚拟滚动。
+### 外观与字号（PLAN §2.2 / §7.3 / §7.8）
+
+- 路由：`/settings/appearance`（主题 + 正文 13/14/16px + 预览）、`/settings/profile`（昵称、修改密码、退出登录）、`/w/[workspaceSlug]/settings`（owner 改名、查看 slug/成员数；非 owner 显示只读提示）。
+- `lib/appearance.ts` 为外观菜单与设置页共用：主题选项 `light` / `dark` / `system`，存储键 `pp:theme`；字号 `13` / `14` / `16`，存储键 `pp:bodySize`；`app/layout.tsx` 的首帧内联脚本在渲染前同时写 `data-theme` 与 `data-body-size`，避免闪白/字号跳动。
+- 字号通过 `html[data-body-size='13'|'16']` 覆盖 `--type-body-*` / `--type-lead-*`（默认 14 沿用 token）；设置页 `PATCH /api/v1/me`，`AppearanceSync` 仅在本机 localStorage 无记录时用 `/me` 偏好补齐（不覆盖本机选择）。
+- 顶栏账号菜单新增「个人资料 / 外观与字号 / 工作区设置（owner）」。设置页沿用纸色 + 1px 线 + 行式单选项，无卡片墙、无新色板。
+- 偏差：PLAN §7.8 提到 `next-themes`，实现沿用首帧脚本 + `localStorage`（与既有 M0/M1 偏差一致，避免增加客户端依赖）；PLAN 只规定 13/14/16 字号，未规定行高，派生为 13→body 13/22、lead 15/26，16→body 16/26、lead 18/30。
+
+### 无障碍（a11y）审计与修复
+
+- 地标：工作台根节点改为 `<main aria-label="Prompt++ 工作台">`，顶栏 `role="banner"`，新增首个可聚焦的「跳到编辑区」链接；设置页使用 `<main id="settings-main">` 与 `<nav aria-label="设置导航">`；认证/营销页保留 `<main>`。
+- 焦点：全局 `:focus-visible` 2px `--focus-ring`（改为 `var(--accent-500)`，对纸底 ≥4.5:1，叠加 `--focus-halo`）；`menu-item`、版本行、表单/空位输入均有可见焦点；删除菜单容器/弹层内容焦点环的同时保留可交互项焦点；空位元数据浮层打开时移入焦点、关闭时归还触发元素、Esc 关闭。
+- 可访问名与语义：图标按钮均带 `aria-label` + `title`；设置页表单项全部 `<label htmlFor>`；版本快照行由「`li role=button` 内嵌删除按钮」改为「预览 button + 同级删除 button」，消除嵌套交互元素；分类树/模板行 `row-menu-btn` 采用 roving tabindex（仅当前项可 Tab），保留 ↑↓/Enter/Space、⌘K、Esc、⌘E/⌘S/⌘Enter/⌘Shift+Enter。
+- 动态状态：保存状态、复制按钮、outbox/版本预览横幅使用独立 `role=status aria-live=polite`（按钮不再嵌在 live region 内），错误用 `role=alert`；Toast 支持 `aria-atomic`；修正行内空位 `aria-describedby` 指向不存在 hint 节点的问题。
+- 动效：全局与骨架/旋转器均响应 `prefers-reduced-motion: reduce`；Radix Dialog 自带焦点陷阱、Esc 关闭、`aria-labelledby/description`（测试覆盖命名与 Esc）。
+- 对比度：`tests/unit/m4-a11y-contrast.test.ts` 解析 `tokens.css` 的 `:root` 与 `[data-theme='dark']` 计算 WCAG 相对亮度——正文 `ink-900`/`ink-700` 对 paper-050/000/100 ≥ 4.5:1；辅助 `ink-500`、状态色、焦点环 ≥ 3:1；`--accent-soft-text` 对 `accent-050` ≥ 4.5:1（深色 `accent-600` 对 `accent-050` 原为 4.45:1，故新增 `--accent-soft-text: var(--accent-500)` 用于 chip/标签，不改 PLAN 的色值 token）。
+- 边界：未运行真实浏览器/Lighthouse（沙箱无 Chrome；见下方验收对照）；组件测试覆盖语义与键盘路径，不替代视觉管线检查。
+
+### 6 条内置模板（种子）
+
+- 定义位于 `lib/seed/templates.ts`：周报生成（工作）、商品文案（我的模板）、邮件润色（写作）、会议纪要（工作）、面试题（工作）、小红书文案（写作）；每条含固定文本与带 label/hint/input/options/defaultValue 的 `{{key}}` 空位。
+- 注册流程（`lib/auth/register.ts`）在创建 3 个分类后调用 `installBuiltinTemplates`，把 6 条模板复制进新用户自己的 workspace（`workspaceId`、`createdBy` 均属于该用户），并更新分类 `templateCount`（我的模板 1 / 写作 2 / 工作 3）。无全局共享模板、无跨租户读取，租户隔离不变；补偿路径按 `workspaceId` 清理半成品模板。
+- `npm run db:seed` 复用同一 `installBuiltinTemplates`（按 workspace + 标题幂等），继续写入演示工作区 `ws-demo-seed`。注册失败（如邮箱重复）不会产生重复模板。
+- 历史账号不会自动追加模板（避免改动已有租户数据）；演示账号可运行 `db:seed`，或在编辑模式新建模板。
+- 测试：`tests/unit/m4-seed-templates.test.ts` 校验 6 条模板 blocks 往返与可编译；`tests/integration/register-builtin.test.ts` 用 mongodb-memory-server 实测注册 → 6 份模板 → 分类计数 → 跨租户 404 → 重复注册 409 不重复。
+
+### 生产部署与运维
+
+- 文件：`docker/Dockerfile`、`compose.prod.yml`、`docker/nginx.conf`、`docker/mongo-init.sh`、`docker/certs/README.md`、`.env.prod.example`、`scripts/verify-prod.sh`、`scripts/backup.sh`、`scripts/restore.sh`、`scripts/verify-backup-drill.sh`、[docs/RUNBOOK.md](./docs/RUNBOOK.md)。
+- 部署步骤见 RUNBOOK：准备 `.env.prod` → 放置证书（Let's Encrypt 或已有证书；本地验证可自签）→ `docker compose -f compose.prod.yml --env-file .env.prod up -d --build` → `--profile tools` 跑 `db:indexes` / `migrate` → `npm run verify:prod`。
+- TLS 两条路径：certbot（HTTP-01/DNS-01 + deploy hook 拷贝证书并 `nginx -s reload`）与自有证书直接放入 `docker/certs/`；详见 RUNBOOK。
+- 备份/恢复：`backup.sh` 通过 compose exec 或 `MONGODB_URI` 走 `mongodump --gzip --archive`，写 `.sha256` 并保留最近 N 份；`restore.sh` 必须 `--yes`，使用 `mongorestore --drop`；`verify-backup-drill.sh --yes` 执行备份→清空业务集合（保留应用账号）→恢复→逐集合文档数比对。
+- 偏差/取舍：
+  - 生产 standalone 镜像不含 `tsx`/迁移脚本运行环境，新增可选 `tools` profile（复用 Dockerfile `builder` 目标）执行 `db:indexes` / `migrate` / `db:seed`；默认启动只跑 app/mongo/nginx。
+  - nginx 使用 `default_server`/`_`，不写死域名（证书按路径挂载）；`server_name` 可按需改为实际域名。
+  - `verify-prod.sh` 默认用 `curl -k` 接受本地自签证书（`STRICT_TLS=1` 可强制校验证书）；缺失证书且 `ALLOW_SELF_SIGNED=1` 时生成 2 天期自签证书到被忽略的 `docker/certs/`。
+  - Dockerfile 构建阶段使用占位 `AUTH_SECRET` 仅满足 Next 构建（未写入 runner 层）；运行时真实密钥由 `.env.prod` 注入。
+  - 备份脚本默认保留 7 份（可由 `BACKUP_KEEP` 覆盖）；VPN/对象存储异地复制未内置，见 RUNBOOK 建议。
+- 已做的验证：`compose.prod.yml` / `compose.yml` 用 PyYAML 解析 + 断言（端口、健康检查、restart、logging、volumes）；`nginx.conf` 括号配对与关键指令静态检查；全部 `scripts/*.sh` 与 `docker/mongo-init.sh` `sh -n` 语法检查及参数缺失/无 docker 的错误路径；`restore.sh` 缺 `--yes` 与文件不存在均返回 2。**未实测**：实际 `docker compose up`、`nginx -t`、`verify:prod` 的 200/301/503、`mongodump`/`mongorestore` 演练（本机无 docker/nginx/mongodump/mongorestore）。本地在装有 Docker 的机器上执行 `npm run verify:prod` 与 `npm run backup:drill -- --yes` 即可完成实测。
+
+### M4 验收对照（PLAN §10）
+
+| 验收项                                           | 状态                                                                  | 依据 / 本地命令                                                                                                                                   |
+| ------------------------------------------------ | --------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 生产拓扑一键起，`https://` 可访问，HTTP 自动跳转 | 静态校验通过；**未实测**（无 docker/nginx）                           | `npm run verify:prod`（config→up→https 200→HTTP 301→503/200）                                                                                     |
+| `/api/health` Mongo 停机 503、恢复 200           | 200 与停机 503 已用生产构建烟测实测；恢复 200 **未实测**（无 docker） | 生产烟测（见下）；`npm run verify:prod` 第 5 步                                                                                                   |
+| 备份 → 清库 → 恢复演练成功                       | 脚本语法/错误路径通过；**未实测**（无 mongodump/mongorestore）        | `npm run backup:drill -- --yes`                                                                                                                   |
+| Lighthouse Accessibility ≥95、Performance ≥85    | **未实测**（沙箱无 Chrome/Lighthouse）；对比度/语义静态测试通过       | 本地 Chrome DevTools Lighthouse 或 `npx lighthouse http://localhost:3000 --only-categories=accessibility,performance --chrome-flags="--headless"` |
+| 深浅色切换无闪白，对比度达标                     | 首帧脚本单测 + 对比度计算单测通过；真实浏览器视觉**未实测**           | `npm test -- tests/unit/m4-a11y-contrast.test.ts`；本地肉眼/DevTools 切换                                                                         |
+| 6 条种子模板可被新用户直接使用                   | **已实测**（mongodb-memory-server 集成 + 单测）                       | `npm test -- tests/integration/register-builtin.test.ts tests/unit/m4-seed-templates.test.ts`                                                     |
+
+### 测试与验证（M4）
+
+- `npm run typecheck`、`npm run lint`、`npm run format:check` 全绿。
+- `npm test` = **226** 个测试全通过（单元/组件 175 + 集成 51；既有 205 个全部保留通过，新增 21 个：种子 7、对比度/静态 a11y 7、外观/资料/Dialog 5、注册集成 2；另在既有 shell 测试追加地标断言）。
+- 生产构建在 `/tmp` 副本执行成功（沙箱挂载盘无法清理 `.next`）：Next.js 15.5.31 输出工作台 First Load JS **180 kB**（按 manifest 逐文件 gzip -9 实测合计 **179.4 kB**，≤180 kB 预算）；新增 `/settings/appearance` 118 kB、`/settings/profile` 107 kB、`/w/[slug]/settings` 111 kB。
+- 用生产构建 + 临时 `mongodb-memory-server` 做真实 HTTP 烟测（全部通过）：`/api/health` 200 → 注册 201 → 新用户 `GET /api/v1/prompts` 返回 6 条内置模板 → 工作台 SSR 200 → `/settings/appearance`、`/settings/profile`、`/w/[slug]/settings` SSR 200 → `PATCH /me {theme:'dark', bodySize:16}` 200 且 `GET /me` 偏好更新 → 对内置「周报生成」`POST /copies` 201 生成 V1、同内容再次提交 200 去重 `copyCount=2` → 停止 Mongo 后 `/api/health` 返回 **503** `{"status":"degraded","db":"down"}`。
+- 未引入 Playwright/Lighthouse 依赖，真实浏览器像素、剪贴板手势、Lighthouse 分数、Docker/nginx/TLS 实际启动与 `mongodump`/`mongorestore` 演练未实测（沙箱无 docker/nginx/Chrome/mongodump），未编造分数；对应本地命令已写入 RUNBOOK 与验收表。
+
+## 后续可选增强
+
+- `PromptDraft` 落库跨设备续填、`GET /copies` 使用记录、`@tanstack/react-virtual` 版本列表虚拟滚动；
+- 多实例部署时把登录/复制限流迁移到 Redis；
+- 证书自动续期容器化（certbot sidecar）与可选 CSP nonce；
+- 历史账号批量导入 6 条内置模板的管理脚本。
