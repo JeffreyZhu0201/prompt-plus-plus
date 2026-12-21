@@ -2,29 +2,43 @@
 
 import { Tip } from '@/components/ui/tooltip';
 
+export type ModeSwitchProps = {
+  checked: boolean;
+  disabled?: boolean;
+  disabledReason?: string;
+  onToggle?: () => void;
+};
+
 /**
- * 编辑模式开关（PLAN §3.4.1）。
- * M2 只保留占位外观：固定为关闭且禁用，M3 接入模板锁状态机与 CodeMirror 编辑器。
+ * 编辑模式开关（PLAN §3.4.1）：
+ * 轨道 36×20、滑块 16、`role="switch"`；无编辑权限或 archived 模板禁用并提示。
  */
-export function ModeSwitch() {
+export function ModeSwitch({
+  checked,
+  disabled = false,
+  disabledReason = '只读模板，无法修改固定指令',
+  onToggle,
+}: ModeSwitchProps) {
+  const button = (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      aria-label="编辑模式"
+      aria-keyshortcuts="Meta+E Control+E"
+      aria-disabled={disabled}
+      className="mode-switch"
+      disabled={disabled}
+      onClick={onToggle}
+    >
+      <span className="mode-switch__thumb" />
+    </button>
+  );
+
   return (
     <div className="mode-switch-wrap">
       <span className="mode-switch-label">编辑模式</span>
-      <Tip label="编辑模式将在 M3 提供">
-        <span className="mode-switch-tip">
-          <button
-            type="button"
-            role="switch"
-            aria-checked={false}
-            aria-disabled="true"
-            aria-label="编辑模式（M3 提供）"
-            className="mode-switch"
-            disabled
-          >
-            <span className="mode-switch__thumb" />
-          </button>
-        </span>
-      </Tip>
+      {disabled ? <Tip label={disabledReason}>{button}</Tip> : button}
     </div>
   );
 }
