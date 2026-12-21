@@ -2,7 +2,7 @@
 
 把提示词从「一次性聊天记录」变成「可复用、可填空、可版本化资产」的多用户工作台。
 
-当前完成 **M2：四栏工作台 UI**（真实分类树 / 模板列表 / 填写态 / 只读版本列、分类与模板 CRUD、URL 状态、响应式与深浅色）。M1 的认证、数据模型与 API 契约保持兼容；M3 负责编辑模式、CodeMirror、自动保存与「存档并复制」/版本预览。里程碑与数据结构见 [PLAN.md](./PLAN.md)。
+当前完成 **M3：编辑、存档与复制**（编辑模式状态机、CodeMirror 6 源码编辑器、600ms 自动保存与 rev 乐观锁、冲突横幅、「存档并复制」/「仅复制」、outbox、版本快照与只读预览）。M1/M2 的认证、数据模型、API 契约与四栏工作台保持兼容；里程碑与数据结构见 [PLAN.md](./PLAN.md)。
 
 ## 已完成范围
 
@@ -25,6 +25,16 @@
   - 响应式：≥1280 四列；1024–1279 第 4 列为右侧抽屉（列头「版本 (n)」）；768–1023 64px 图标轨 + 分类/模板浮层；<768 只读提示「请在桌面端编辑」；
   - 外观菜单（浅色/深色/跟随系统，沿用 `pp:theme` 并写回 `/me` 偏好）、统一 Toast、⌘K 搜索聚焦、分类树与模板列表 ↑↓ 键盘导航、Esc 关闭抽屉/浮层；
   - 已登录访问 `/`、`/login`、`/register` 自动跳转工作区；非成员访问工作台 404。
+- **M3**（编辑、存档与复制）：
+  - 服务端：`POST /api/v1/prompts/:id/copies`（按 `rev` 乐观锁、服务端重编译、`sha256` 内容哈希去重、不可变 `PromptVersion`、`CopyEvent` 仅此路径写入、版本号单调整数、软 200/硬 500 版本上限、`clientRequestId` 幂等回放、20 次/分钟/用户限流）；`GET/DELETE /api/v1/prompts/:id/versions/:versionId`（只读快照含 blocks/values/compiledText、软删除、无 restore）；`POST /api/v1/prompts/:id/duplicate`（409「另存为副本」保留本地正文）；列表附 `useCount`；
+  - 编辑模式开关与状态机（FILL / EDIT / SAVING / CONFLICT / PREVIEW，按 promptId 记忆偏好）；无权限或 archived 禁用并提示；
+  - CodeMirror 6 源码编辑器（动态 chunk，纯文本 + `{{key}}` token 高亮、点击元数据浮层编辑 label/hint/必填/输入类型/选项、IME 组合期暂停解析与保存）、可折叠空位清单、32KB/50 空位/200 blocks 超限提示；
+  - 600ms 防抖自动保存（PATCH `rev` + blocks），网络失败 1/2/4s 退避重试 3 次，409 冲突横幅（载入最新 / 另存为副本 / 放弃本地）；
+  - 底部操作条：`[ 仅复制 ]`（纯本地编译 + 剪贴板，不触网、不建档/不计数/不写 outbox）与 `[ 存档并复制 ]`（编辑态 dirty 先 flush → 剪贴板 → `POST /copies`）；⌘/Ctrl+Enter、⌘/Ctrl+Shift+Enter、⌘/Ctrl+E、⌘/Ctrl+S；必填校验并聚焦首个缺失空位；
+  - 剪贴板失败/非安全上下文 → 手动复制兜底弹层（只读 textarea 全选），「存档并复制」仍继续建档；
+  - 断网/超时 8s → 文本已复制、存档入 `localStorage` outbox（`pp:outbox:{userId}`，携带 `clientRequestId`），恢复网络/定时/下次操作自动补存档并刷新第 4 列与 `copyCount`；断网横幅；
+  - 第 4 列：首行常驻 `latest`、快照行（V 编号 / 相对时间 / 字数 / 使用次数）、点击进入第 3 列只读预览（顶部 32px 横幅「正在查看 V{n} 快照 · 时间」+ 返回 latest；预览态仅「复制此快照文本」）；删除快照二次确认 + 软删除；新版本 2s 高亮；
+  - 首屏 JS 保持 **178 kB gzip**（≤180 kB）：编辑会话/复制/outbox/预览与 CodeMirror 均在异步 chunk，首屏由静态外壳渲染 RSC 填写态。
 
 ## 技术栈
 
@@ -65,7 +75,7 @@ lib/
 ├─ query/                        TanStack Query keys / 函数 / 乐观更新辅助
 ├─ schemas/                      zod 输入 schema
 ├─ workbench/                    工作台 URL 状态、分类树纯函数、日期与 DTO 类型
-└─ services/                     workspaces / categories / prompts / versions
+└─ services/                     workspaces / categories / prompts / versions / copies
 scripts/
 ├─ db-indexes.ts                 npm run db:indexes
 ├─ db-seed.ts                    npm run db:seed
@@ -168,36 +178,41 @@ app 源码通过 bind mount 挂载，`node_modules` 与 `.next` 使用匿名卷�
 
 常见错误码：`UNAUTHENTICATED`(401)、`FORBIDDEN`(403)、`NOT_FOUND`(404)、`VALIDATION_FAILED`(400)、`LIMIT_EXCEEDED`(413)、`REV_REQUIRED`(400)、`REV_CONFLICT`(409)、`CATEGORY_NAME_TAKEN`(409)、`CATEGORY_NOT_EMPTY`(409)、`EMAIL_TAKEN`(409)、`INVALID_CREDENTIALS`(401)。
 
-| 方法   | 路径                           | 权限                  | 说明                                                        |
-| ------ | ------------------------------ | --------------------- | ----------------------------------------------------------- |
-| POST   | `/api/v1/auth/register`        | 公开                  | 注册并创建租户；`201`，设置会话 cookie                      |
-| POST   | `/api/v1/auth/login`           | 公开                  | 登录；返回 `{ user, workspaces, redirectTo }` 并设置 cookie |
-| POST   | `/api/v1/auth/logout`          | 登录                  | `204`，清除会话 cookie                                      |
-| GET    | `/api/v1/me`                   | 登录                  | 当前用户、工作区列表、偏好                                  |
-| PATCH  | `/api/v1/me`                   | 登录                  | 修改昵称等资料                                              |
-| POST   | `/api/v1/me/password`          | 登录                  | 校验当前密码后改密；`204`                                   |
-| GET    | `/api/v1/workspaces`           | 登录                  | 当前用户的工作区列表                                        |
-| POST   | `/api/v1/workspaces`           | 登录                  | 新建工作区并成为 owner                                      |
-| GET    | `/api/v1/workspaces/:id`       | 成员                  | 工作区详情与成员数                                          |
-| PATCH  | `/api/v1/workspaces/:id`       | owner                 | 改名、默认分类等设置                                        |
-| GET    | `/api/v1/categories`           | 成员（`workspaceId`） | 分类树                                                      |
-| POST   | `/api/v1/categories`           | owner / editor        | 新建分类；最多 3 层                                         |
-| PATCH  | `/api/v1/categories/:id`       | owner / editor        | 改名或移动；重名/成环返回 409/400                           |
-| DELETE | `/api/v1/categories/:id`       | owner / editor        | `strategy=reparent\|archive`；非空且无策略 → 409            |
-| GET    | `/api/v1/prompts`              | 成员（`workspaceId`） | 列表、搜索、分类过滤、游标分页                              |
-| POST   | `/api/v1/prompts`              | owner / editor        | 新建模板（`blocks` 或 `rawTemplate`）                       |
-| GET    | `/api/v1/prompts/:id`          | 成员                  | 模板详情                                                    |
-| PATCH  | `/api/v1/prompts/:id`          | owner / editor        | 必须带 `rev`；不匹配 → `409 REV_CONFLICT`                   |
-| DELETE | `/api/v1/prompts/:id`          | owner / editor        | 软删除；`204`                                               |
-| POST   | `/api/v1/prompts/:id/compile`  | 成员                  | 返回 `compiledText`、`missing`、`charCount`、`warnings`     |
-| GET    | `/api/v1/prompts/:id/versions` | 成员                  | 版本摘要列表（游标分页，不含 `compiledText`；M2 第 4 列）   |
+| 方法   | 路径                                      | 权限                  | 说明                                                                       |
+| ------ | ----------------------------------------- | --------------------- | -------------------------------------------------------------------------- |
+| POST   | `/api/v1/auth/register`                   | 公开                  | 注册并创建租户；`201`，设置会话 cookie                                     |
+| POST   | `/api/v1/auth/login`                      | 公开                  | 登录；返回 `{ user, workspaces, redirectTo }` 并设置 cookie                |
+| POST   | `/api/v1/auth/logout`                     | 登录                  | `204`，清除会话 cookie                                                     |
+| GET    | `/api/v1/me`                              | 登录                  | 当前用户、工作区列表、偏好                                                 |
+| PATCH  | `/api/v1/me`                              | 登录                  | 修改昵称等资料                                                             |
+| POST   | `/api/v1/me/password`                     | 登录                  | 校验当前密码后改密；`204`                                                  |
+| GET    | `/api/v1/workspaces`                      | 登录                  | 当前用户的工作区列表                                                       |
+| POST   | `/api/v1/workspaces`                      | 登录                  | 新建工作区并成为 owner                                                     |
+| GET    | `/api/v1/workspaces/:id`                  | 成员                  | 工作区详情与成员数                                                         |
+| PATCH  | `/api/v1/workspaces/:id`                  | owner                 | 改名、默认分类等设置                                                       |
+| GET    | `/api/v1/categories`                      | 成员（`workspaceId`） | 分类树                                                                     |
+| POST   | `/api/v1/categories`                      | owner / editor        | 新建分类；最多 3 层                                                        |
+| PATCH  | `/api/v1/categories/:id`                  | owner / editor        | 改名或移动；重名/成环返回 409/400                                          |
+| DELETE | `/api/v1/categories/:id`                  | owner / editor        | `strategy=reparent\|archive`；非空且无策略 → 409                           |
+| GET    | `/api/v1/prompts`                         | 成员（`workspaceId`） | 列表、搜索、分类过滤、游标分页                                             |
+| POST   | `/api/v1/prompts`                         | owner / editor        | 新建模板（`blocks` 或 `rawTemplate`）                                      |
+| GET    | `/api/v1/prompts/:id`                     | 成员                  | 模板详情                                                                   |
+| PATCH  | `/api/v1/prompts/:id`                     | owner / editor        | 必须带 `rev`；不匹配 → `409 REV_CONFLICT`                                  |
+| DELETE | `/api/v1/prompts/:id`                     | owner / editor        | 软删除；`204`                                                              |
+| POST   | `/api/v1/prompts/:id/compile`             | 成员                  | 返回 `compiledText`、`missing`、`charCount`、`warnings`                    |
+| POST   | `/api/v1/prompts/:id/copies`              | 成员                  | 存档并复制：201 新建版本 / 200 去重计数；`rev` 过期 409；20 次/分钟限流    |
+| POST   | `/api/v1/prompts/:id/duplicate`           | owner / editor        | 复制模板（可选 blocks/rawTemplate/title 覆盖，供冲突「另存副本」）         |
+| GET    | `/api/v1/prompts/:id/versions`            | 成员                  | 版本摘要列表（游标分页，`useCount`、不含 `compiledText/values`）           |
+| GET    | `/api/v1/prompts/:id/versions/:versionId` | 成员                  | 单版本只读快照（blocks + values + compiledText + contentHash）；无 restore |
+| DELETE | `/api/v1/prompts/:id/versions/:versionId` | owner / editor        | 软删除快照；版本号永不复用                                                 |
 
 说明：
 
 - 所有查询都带 `workspaceId`；关联 id 必须属于同一工作区，否则 404。
 - 列表使用游标分页：响应 `{ items, nextCursor }`，非法游标返回 `400`。
 - 模板保存同时维护有序 `blocks` 与 `rawTemplate` 镜像，重复占位符共享同一值，未知 key 产生 warning。
-- 版本列表 `GET /api/v1/prompts/:id/versions` 为 M2 只读接口；版本写入（复制建档）、详情/预览（`v`）与删除属于 M3。
+- 版本只读：`GET /versions/:versionId` 返回快照供第 3 列预览；系统不提供恢复/回写模板接口；`DELETE` 仅软删除（`deletedAt`），`versionNo` 不复用。
+- 复制去重与限流：`contentHash = sha256(normalize(compiledText))`（仅 CRLF→LF 与首尾 trim，不做 Unicode 归一化）；`CopyEvent` 只由 `POST /copies` 写入（「仅复制」不触网）；`clientRequestId` 在同一模板内唯一，outbox 重试回放首次结果不重复计数。
 
 ## 环境变量
 
@@ -259,7 +274,8 @@ npm run test -- tests/integration
 
 - **单元测试**（不需要数据库）：编译 20+ fixtures（转义 `{{`、重复 key、未知 key、emoji、CRLF、空 blank、中文、超长、`parse(render(x)) === x`）、token bucket、设计 token、四栏布局。
 - **集成测试**：优先启动 `mongodb-memory-server`；若环境不能下载/运行 Mongo，可用 `MONGODB_URI_TEST` 指向本地库。两者都不可用时，集成用例会**显式 skip 并在输出中给出原因**，不会伪造通过。
-- 集成覆盖：7 个跨租户读写场景（分类读/写、模板读/写/删、版本读、编译均 404）、API 契约（成功与 400/401/403/404/409/413/429）、登录限流、注册唯一冲突、分类深度/重名/移动/删除策略、rev 冲突与游标分页。
+- 集成覆盖：7 个跨租户读写场景（分类读/写、模板读/写/删、版本读、编译均 404）、API 契约（成功与 400/401/403/404/409/413/429）、登录限流、注册唯一冲突、分类深度/重名/移动/删除策略、rev 冲突与游标分页；M3 新增 `tests/integration/copies.test.ts` 13 个用例（去重/新版本/409/必填/413/硬软上限/幂等回放/跨租户与 viewer 权限/限流/详情/软删除/duplicate/hash 向量）。
+- M3 单元/组件（63 个）：编辑状态机全部迁移与守卫、`{{key}}` token 扫描与转义、草稿 blocks 派生与限额、`runCopyOnly`/`runSaveAndCopy` 顺序与失败分支、剪贴板与 outbox、CodeMirror token 高亮/IME 暂停、ActionBar/ModeSwitch/ConflictBanner/BlankChecklist/FillDocument 只读预览、VersionPane 预览/删除/高亮、EditorBody 端到端组件流（必填、存档并复制、仅复制零请求、兜底弹层、键盘、预览、元数据编辑 + 防抖自动保存、⌘S、409 载入最新/另存副本、断网 outbox + 自动补存档）、EditorPane 静态首屏 + 动态 chunk 切换。
 - Vitest 配置把 `next/server` 与 `server-only` 映射到测试替身，`next-auth`/`@auth/core` 内联转换。
 
 ## M1 端到端验收
@@ -305,7 +321,7 @@ PLAN 在 1280–1439 指定 `216 + 320 + ≥520 + 320`，再加三根 1px 竖线
 - `lib/db/mongoose.ts` 移除 `server-only` 标记，使 `db:indexes` / `db:seed` / `migrate` 脚本可以复用同一连接层；数据库层仍只在服务端/脚本中使用。
 - 版本读取：M2 新增只读列表 `GET /api/v1/prompts/:id/versions`（游标分页，不返回 `compiledText`）；版本预览（`v`）、删除、写入快照与对照 `blocks` 仍属 M3。
 - 分类删除：当无模板但仍有子分类时，无策略也返回 `409 CATEGORY_NOT_EMPTY`；`reparent` 会把子分类移到父级/默认分类（无落点时提升为顶级），不再遗留孤儿分类。
-- 向下兼容：M1 的 84 个测试全部保留并通过，新增 M2 测试后共 **129** 个（单元/组件 93 + 集成 36）。
+- 向下兼容：M1 的 84 个测试全部保留并通过；M2 后共 **129** 个（单元/组件 93 + 集成 36）；M3 后共 **205** 个（单元/组件 156 + 集成 49）。
 
 ## M2 实现说明（四栏工作台）
 
@@ -337,13 +353,56 @@ PLAN 在 1280–1439 指定 `216 + 320 + ≥520 + 320`，再加三根 1px 竖线
 - **新增依赖**：`@tanstack/react-query`、`zustand`、`@radix-ui/react-dialog`、`@radix-ui/react-dropdown-menu`、`@radix-ui/react-context-menu`、`react-hook-form`、`lucide-react`；devDependencies 增加 `@testing-library/react`、`@testing-library/dom`、`jsdom`。
 - **M2 边界**：第 3 列编辑模式开关禁用并标注「M3 提供」；底部「仅复制 / 存档并复制」保留完整视觉规格但禁用；CodeMirror、自动保存、409 冲突横幅、版本预览与写入（`POST /copies`）、outbox 均留到 M3；第 4 列快照只读、不可点击预览。
 - **分类删除语义**：有模板或子分类时要求策略；`reparent` 将直属模板移到父级/默认分类、子分类上移；`archive` 软删除整棵子树。
-- **Vitest 5 缓存**：本机项目目录为受限挂载盘，`vitest.config.ts` 将 `cacheDir` / `fsModuleCachePath` 指向 `/tmp/promptpp-vitest-cache-m2`，并设置 `oxc.jsx.runtime = 'automatic'` 以支持 TSX 组件测试。
+- **Vitest 5 缓存**：本机项目目录为受限挂载盘，`vitest.config.ts` 将 `cacheDir` / `fsModuleCachePath` 指向 `/tmp/promptpp-vitest-cache-m3`，并设置 `oxc.jsx.runtime = 'automatic'` 以支持 TSX 组件测试。
 - **验证方式**：`typecheck`、`lint`、`format:check`、`test`（129）、生产 `next build`（在 /tmp 副本执行，沙箱挂载目录无法清理 `.next`）；用生产构建 + 临时 MongoDB 走 HTTP 验证未登录 307 → /login、注册 → 工作台 SSR 200、四栏与模板/空位渲染、非成员 404、无效深链回退、`/versions` 空列表。未引入 Playwright / 真实浏览器，1440/1280/1024 档以 CSS 规则与静态算术测试校验，未做像素截图比对。
 
-## 下一步（M3）
+## M3 实现说明（编辑、存档与复制）
 
-- 第 3 列编辑模式开关与状态机（FILL / EDIT / SAVING / CONFLICT / PREVIEW）；
-- CodeMirror 6 源码编辑器、`{{key}}` token 装饰与空位元数据浮层、空位清单；
-- 600ms 防抖自动保存（PATCH 带 `rev`）、409 冲突横幅、多标签页兜底；
-- 「存档并复制」/「仅复制」：客户端编译、剪贴板与兜底弹层、`POST /copies`、outbox；
-- 版本快照写入与去重、第 4 列行点击预览（`v`）与删除、快照文本复制。
+### 服务端
+
+- **`POST /api/v1/prompts/:id/copies`**（`lib/services/copies.ts` + `app/api/v1/prompts/[id]/copies/route.ts`）：
+  - 成员均可调用（含 viewer）；`rev !== 当前模板 rev` → `409 REV_CONFLICT`（不写版本/事件）；
+  - `values` 只保留模板中存在的 key 且忽略空串/未知 key；服务端用 `compile(normalize(blocks), values)` 重编译，不信任 `clientContentHash`；必填缺失 → `400 VALIDATION_FAILED`（`fields` 给出缺失 key）；编译结果 >65,536 字符 → `413 LIMIT_EXCEEDED`；
+  - 与**最新未删除版本**的 `contentHash` 相同 → 仅插入 `CopyEvent`（`deduped:true`、`versionId` 指向该版本）+ `copyCount+1` + `lastCopiedAt`，返回 `200 { deduped:true, copyCount, copyId, version, dedupeOfVersionNo }`；
+  - 否则检查未删除版本数硬上限 500（超出 413）→ 原子 `$inc versionCounter` 分配 `versionNo`（不匹配 rev 则 409，插入失败留下编号空洞属 PLAN 允许）→ 插入不可变 `PromptVersion`（blocks 深拷贝、values Map、compiledText、contentHash、charCount、source=`copy`）→ 更新 `lastVersionNo/copyCount/lastCopiedAt` → 写 `CopyEvent(deduped:false)`，返回 `201`；达到软上限 200 时响应 `softLimitReached:true` 提示清理；
+  - `clientRequestId` 幂等：`CopyEvent` 建 partial unique 索引 `{templateId, clientRequestId}`（仅字符串），重复提交直接回放首次结果（`replayed:true`，不再计数）；
+  - 复制限流 20 次/分钟/用户（内存令牌桶，`RATE_LIMIT_DISABLED=1` 可关；超限 `429` + `Retry-After`）。
+- **版本**（`lib/services/versions.ts`）：`getVersionForMember` 返回完整只读快照 + `useCount`；`deleteVersionForMember` 软删除（`deletedAt`，已删除/跨租户/错模板 404；viewer 403）；`listVersionsForMember` 过滤已删除并按 `versionId` 聚合 `CopyEvent` 得到 `useCount`。
+- **`POST /api/v1/prompts/:id/duplicate`**（owner/editor）：复制模板到同分类，新 `rev=1`、无历史版本；支持 `title/description/rawTemplate/blocks/tags` 覆盖，冲突「另存为副本」用本地 blocks 覆盖以保留用户草稿。
+- **模型/索引**：`PromptVersion` 增加 `deletedAt` 与 `{templateId, deletedAt, createdAt}` 索引；`CopyEvent` 增加 `clientRequestId` 与部分唯一索引；`db:indexes` 校验同步更新；`LIMITS` 增加版本软/硬上限与复制限流参数。
+- **`PromptDraft`**：未实现服务端草稿集合（PLAN 标注为可选）；空位值继续使用 M2 的 `localStorage`（`pp:draft:{promptId}:{userId}`），跨设备续填留待后续。
+
+### 客户端
+
+- **代码分割与首屏**：`editor-pane.tsx` 保留列头、编辑开关与静态填写态（RSC/首屏可交互，178 kB gzip）；挂载后异步加载 `editor-body.tsx`（编辑会话、复制、outbox、版本预览），CodeMirror、版本预览、兜底弹窗、删除确认对话框、outbox 横幅各自独立异步 chunk。
+- **编辑模式**：`usePromptEditor` + `editor-machine.ts`（纯 reducer）实现 FILL/EDIT/SAVING/CONFLICT/PREVIEW；编辑内容 = `rawTemplate` + 空位元数据（`parse` 派生稳定复用 id 的 blocks）；600ms 防抖 PATCH `{rev, blocks}`（仅变更块与 rev），成功更新 rev/缓存并显示「已保存 HH:mm」；网络/5xx 指数退避 1s/2s/4s 重试 3 次；409 进入冲突横幅；⌘/Ctrl+E 切换编辑模式（关闭前先 flush，失败保留编辑态并提示）；`editor-controller` 在切模板/分类/进入预览前为 dirty 提供 flush 守卫。
+- **CodeMirror 6**：`source-editor.tsx` 动态加载 `@codemirror/state/view/commands`，`lineWrapping` 纯文本，自研 ViewPlugin 高亮 `{{key}}`（忽略 `\{{` 转义与非法 key）；点击 token 打开绝对定位元数据浮层编辑 label/hint/必填/输入类型/选项（同 key 共享）；IME `compositionstart→compositionend` 期间不回调 onChange/不触发保存；空位清单折叠条显示 key/label/必填/错误与超限警告。
+- **复制编排**：`lib/workbench/copy-actions.ts` 纯函数（依赖注入、可单测）：
+  - `仅复制`：必填校验 → 本地编译（`compile` 与服务端一致）→ 写剪贴板；**无任何 fetch/POST/PATCH/outbox**；剪贴板失败只打开兜底弹层；
+  - `存档并复制`：必填校验（聚焦首个缺失空位）→ 编辑态 dirty 先 flush（失败中止、不碰剪贴板）→ 同步在用户手势内写剪贴板（失败仍继续）→ `POST /copies`（8s 超时）→ 成功刷新第 4 列缓存并 2s 高亮新版本/去重提示；409 进入冲突；429 进入冷却倒计时并禁用按钮；网络失败写入 outbox；
+  - 剪贴板：`lib/workbench/clipboard.ts` 识别非安全上下文/不可用/拒绝，统一由 `CopyFallbackDialog`（只读 textarea 全选 + ⌘C/Ctrl+C 提示）兜底。
+- **Outbox**：`lib/workbench/outbox.ts`（localStorage `pp:outbox:{userId}`）+ `useOutboxSync` 挂载时/`online`/20s 定时/下次操作重放；成功更新缓存并失效版本列表与详情；409/404/永久错误移除并提示未建档；网络/401/429/5xx 保留重试。仅「存档并复制」写入。
+- **版本预览与删除**：`v` URL 参数驱动第 3 列切换为 `VersionPreview`（`GET /versions/:versionId`，只读渲染 blocks + values，缺失显示「（未填写）」）；顶部 32px 横幅 V chip + 时间 +「返回 latest」；预览态隐藏两复制按钮，仅「复制此快照文本」；点 `latest`/横幅/Esc/切模板/切分类退出预览并恢复进入前模式（编辑态进入前已 flush）；404 提示「该版本已删除」并退出。第 4 列行可点击（选中态 2px 竖线），owner/editor 可删除（确认对话框 → 软删除 → 缓存移除）；新版本高亮 2s；无快照空态文案保留。
+
+### 与 PLAN 的偏差与取舍（M3）
+
+- **编辑区首屏拆分**：为满足 ≤180 kB gzip，M3 交互代码整体位于异步 chunk（首屏静态外壳仍渲染 RSC 填写态与列头）；CodeMirror 另行动态 chunk。
+- **标题/描述编辑**：仍通过第 3 列「编辑信息」对话框（M2 既有权衡），未改为内联失焦自动保存；编辑模式自动保存覆盖正文 blocks 与空位元数据。
+- **关闭编辑模式且有 dirty 时 flush 失败**：保留编辑态并 toast 提示重试（不提供丢弃确认弹窗）；PLAN 要求的「先 flush，失败拒绝」一致。
+- **空位填写值**：按本次任务说明在填写态（开关 OFF）编辑；编辑态通过元数据浮层维护空位定义与默认值，切换回填写态后填写。
+- **删除版本不影响 `lastVersionNo`**：版本号永不复用；删除最新版本后下一次复制会分配更大的新版本号。列表 `useCount` 由 `CopyEvent` 聚合（含去重命中）。
+- **新增 `POST /prompts/:id/duplicate`**：PLAN §5.2 列出但 M1/M2 未实现，M3 为 409「另存为副本」补齐，并允许正文覆盖以保留本地草稿。
+- **`GET /prompts/:id/copies`**（PLAN §5.2 可选列表端点）未实现（非 M3 交付项）；`PromptDraft` 未落库。
+- **复制限流**：实现 20 次/分钟/用户内存桶；`RATE_LIMIT_DISABLED=1` 时跳过（与登录限流一致）。
+- **测试与验证**：
+  - `npm run typecheck`、`npm run lint`、`npm run format:check` 全绿；`npm test` = **205** 个测试全通过（单元/组件 156 + 集成 49；M1/M2 原有 129 个保持通过）；
+  - 生产构建在 `/tmp` 副本完成（沙箱挂载盘无法清理 `.next`）：工作台 First Load JS **178 kB gzip**；
+  - 用生产构建 + 临时 `mongodb-memory-server` 启动 `next start` 走真实 HTTP：注册 → 建模板 → 存档 V1 → 同内容去重 copyCount=2 → 不同内容 V2 → 旧 rev 409 → 必填 400 → 跨租户 404 → 列表/详情（hash 对照）→ PATCH 后旧 rev 409 / 新 rev V3 → duplicate → 删除 V1 后 404/列表排除 → 工作台 SSR HTML 含首屏填写态与编辑开关 → 未登录 307 跳转 / copies 401，全部通过；真实浏览器像素级/剪贴板手势路径未用 Playwright 验证（组件测试覆盖了剪贴板 API 成功/拒绝/兜底、outbox、预览与状态机）。
+
+## 下一步（M4）
+
+- 深色模式精修、外观设置与字号偏好；a11y 审计（对比度、焦点、aria-live、reduced-motion）；
+- 生产 compose + nginx + TLS 文档与备份脚本；
+- 6 条种子模板（周报、商品文案、邮件润色、会议纪要、面试题、小红书文案）；
+- 运维文档、故障排查、回滚步骤；
+- 可选增强：`PromptDraft` 落库跨设备续填、`GET /copies` 使用记录、`@tanstack/react-virtual` 版本列表虚拟滚动。
