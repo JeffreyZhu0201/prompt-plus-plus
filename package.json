@@ -25,7 +25,11 @@
     "migrate:status": "tsx scripts/migrate.ts status",
     "verify:m1": "node scripts/verify-m1.mjs",
     "health": "curl -fsS http://localhost:3000/api/health",
-    "verify:docker": "sh scripts/verify-docker.sh"
+    "verify:docker": "sh scripts/verify-docker.sh",
+    "verify:prod": "sh scripts/verify-prod.sh",
+    "backup": "sh scripts/backup.sh",
+    "restore": "sh scripts/restore.sh",
+    "backup:drill": "sh scripts/verify-backup-drill.sh"
   },
   "dependencies": {
     "@codemirror/commands": "^6.11.2",

@@ -9,3 +9,9 @@ playwright-report
 test-results
 coverage
 *.log
+backups
+docker/certs
+docs
+*.pem
+*.key
+*.crt
