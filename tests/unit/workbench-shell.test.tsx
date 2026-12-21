@@ -190,6 +190,9 @@ describe('WorkbenchShell data flow', () => {
     expect(screen.getByLabelText('产品名称 *')).toBeTruthy();
     expect(screen.getByText('latest')).toBeTruthy();
     expect(screen.getByText('复制后会在这里留下第一条快照。')).toBeTruthy();
+    expect(screen.getByRole('main', { name: 'Prompt++ 工作台' })).toBeTruthy();
+    expect(screen.getByRole('banner')).toBeTruthy();
+    expect(screen.getByRole('link', { name: '跳到编辑区' })).toBeTruthy();
 
     fireEvent.click(screen.getAllByText('写作')[0]);
 
