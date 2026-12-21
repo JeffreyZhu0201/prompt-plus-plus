@@ -39,3 +39,39 @@ describe('workbench layout arithmetic', () => {
     expect(globals).toContain('overscroll-behavior: contain;');
   });
 });
+
+describe('M2 responsive breakpoints (PLAN §7.9)', () => {
+  it('keeps the four-column grid at >=1280 and 1440 targets', () => {
+    expect(globals).toContain(
+      'grid-template-columns:\n    var(--col-1-w)\n    var(--col-2-w)\n    minmax(var(--col-3-min), 1fr)\n    var(--col-4-w);',
+    );
+    // 1024–1279：第三列占剩余，第四列脱离网格作为右侧抽屉
+    expect(globals).toContain('@media (min-width: 1024px) and (max-width: 1279px)');
+    expect(globals).toContain('grid-template-columns: var(--col-1-w) 296px minmax(0, 1fr);');
+    expect(globals).toContain('width: min(360px, calc(100vw - 64px));');
+    expect(globals).toContain(".workbench[data-version-drawer='open'] .workbench__version");
+    expect(globals).toContain(".workbench[data-version-drawer='open'] .workbench__backdrop");
+  });
+
+  it('merges columns 1/2 into a 64px icon rail at 768–1023', () => {
+    expect(globals).toContain('@media (min-width: 768px) and (max-width: 1023px)');
+    expect(globals).toContain('grid-template-columns: 64px minmax(0, 1fr);');
+    expect(globals).toContain('.workbench__rail {');
+    expect(globals).toContain(".workbench[data-mobile-panel='categories'] .workbench__categories");
+    expect(globals).toContain(".workbench[data-mobile-panel='templates'] .workbench__templates");
+    expect(globals).toContain('left: 64px;');
+  });
+
+  it('shows only the read-only notice below 768', () => {
+    expect(globals).toContain('@media (max-width: 767px)');
+    expect(globals).toContain('.narrow-notice {');
+    expect(globals).toContain('overflow-x: hidden;');
+  });
+
+  it('keeps the wabi-sabi constraints: no gradients, only token shadows, 2px radii', () => {
+    expect(globals).not.toContain('linear-gradient');
+    expect(globals).not.toContain('radial-gradient');
+    expect(globals).not.toMatch(/backdrop-filter/);
+    expect(globals).not.toMatch(/border-radius:\s*(?:[89]|1\d|2\d|3\d)px/);
+  });
+});
