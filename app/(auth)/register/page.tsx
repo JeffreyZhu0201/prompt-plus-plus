@@ -1,6 +1,11 @@
 import type { Metadata } from 'next';
+import { redirect } from 'next/navigation';
 
 import { RegisterForm } from '@/components/auth/register-form';
+import { getSessionUser } from '@/lib/auth/session';
+import { listWorkspacesForUser } from '@/lib/services/workspaces';
+
+export const dynamic = 'force-dynamic';
 
 export const metadata: Metadata = { title: '注册 · Prompt++' };
 
@@ -16,5 +21,11 @@ type RegisterPageProps = {
 
 export default async function RegisterPage({ searchParams }: RegisterPageProps) {
   const params = await searchParams;
-  return <RegisterForm nextPath={safeNextPath(params.next)} />;
+  const nextPath = safeNextPath(params.next);
+  const user = await getSessionUser();
+  if (user) {
+    const workspaces = await listWorkspacesForUser(user.id);
+    redirect(workspaces[0] ? `/w/${workspaces[0].slug}` : '/');
+  }
+  return <RegisterForm nextPath={nextPath} />;
 }

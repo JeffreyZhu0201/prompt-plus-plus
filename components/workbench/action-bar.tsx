@@ -1,18 +1,20 @@
 /**
- * 第 3 列底部操作条（PLAN §3.5.1）：右对齐，间距 12px。
- * 次按钮「仅复制」在左（40px / 2px 圆角 / 线框）；
- * 主按钮「存档并复制」在最右（40px / 999px 胶囊）。
- * M0 仅视觉占位，M3 接入剪贴板与建档。
+ * 第 3 列底部操作条（PLAN §3.5.1）。
+ * M2 不实现复制/存档：按钮保留完整视觉规格并禁用，tooltip 说明 M3 接入。
  */
 export function ActionBar() {
   return (
-    <div className="action-bar" aria-label="复制操作">
-      <button type="button" className="btn-line" title="M3 接入：只写剪贴板，不建档">
-        仅复制
-      </button>
-      <button type="button" className="btn-pill" title="M3 接入：保存模板并建档复制">
-        存档并复制
-      </button>
+    <div className="action-bar" role="group" aria-label="复制操作（M3 接入）">
+      <span className="action-bar__tip" title="M3 接入：仅复制编译后的文本，不建档">
+        <button type="button" className="btn-line" disabled aria-disabled="true">
+          仅复制
+        </button>
+      </span>
+      <span className="action-bar__tip" title="M3 接入：保存模板并建档复制">
+        <button type="button" className="btn-pill" disabled aria-disabled="true">
+          存档并复制
+        </button>
+      </span>
     </div>
   );
 }

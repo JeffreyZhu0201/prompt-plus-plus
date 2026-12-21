@@ -1,6 +1,19 @@
 import Link from 'next/link';
+import { redirect } from 'next/navigation';
 
-export default function MarketingPage() {
+import { getSessionUser } from '@/lib/auth/session';
+import { listWorkspacesForUser } from '@/lib/services/workspaces';
+
+export const dynamic = 'force-dynamic';
+
+export default async function MarketingPage() {
+  // 已登录：直接回到个人/首个工作区（PLAN §2.2）
+  const user = await getSessionUser();
+  if (user) {
+    const workspaces = await listWorkspacesForUser(user.id);
+    if (workspaces[0]) redirect(`/w/${workspaces[0].slug}`);
+  }
+
   return (
     <main className="min-h-dvh bg-[var(--paper-050)] px-6 py-24 text-[var(--ink-900)]">
       <div className="mx-auto flex w-full max-w-[720px] flex-col gap-12">
