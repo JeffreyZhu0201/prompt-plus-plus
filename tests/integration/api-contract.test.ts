@@ -28,6 +28,7 @@ import {
   PATCH as promptPatch,
 } from '@/app/api/v1/prompts/[id]/route';
 import { POST as compileRoute } from '@/app/api/v1/prompts/[id]/compile/route';
+import { GET as versionsGet } from '@/app/api/v1/prompts/[id]/versions/route';
 
 import { authenticateCredentials } from '@/lib/auth/authenticate';
 import { resetLoginRateLimiter } from '@/lib/auth/rate-limit';
@@ -681,6 +682,37 @@ describe('/api/v1/prompts', () => {
     expect(result.charCount).toBe(Array.from(result.compiledText).length);
   });
 
+  it('GET /versions 返回只读摘要（不含 compiledText）；跨租户 404；非法 cursor 400', async (ctx) => {
+    if (!needsDb(ctx)) return;
+    setAs(promptTenant);
+    const id = promptTenant.prompt._id.toString();
+
+    const response = await call(versionsGet, { path: `/api/v1/prompts/${id}/versions` }, { id });
+    expect(response.status).toBe(200);
+    const payload = await body<{
+      items: Array<Record<string, unknown>>;
+      nextCursor: string | null;
+    }>(response);
+    expect(payload.items.length).toBeGreaterThanOrEqual(1);
+    expect(payload.items[0]).toMatchObject({ templateId: id, versionNo: 1, charCount: 14 });
+    expect(payload.items[0]).not.toHaveProperty('compiledText');
+    expect(payload.items[0]).not.toHaveProperty('values');
+    expect(payload.nextCursor).toBeNull();
+
+    setAs(beta);
+    const hidden = await call(versionsGet, { path: `/api/v1/prompts/${id}/versions` }, { id });
+    expect(hidden.status).toBe(404);
+
+    setAs(promptTenant);
+    const badCursor = await call(
+      versionsGet,
+      { path: `/api/v1/prompts/${id}/versions?cursor=bad` },
+      { id },
+    );
+    expect(badCursor.status).toBe(400);
+    expect((await body(badCursor)).error).toMatchObject({ code: 'VALIDATION_FAILED' });
+  });
+
   it('DELETE → 204 且再读 404；跨租户 GET → 404；超长 → 413', async (ctx) => {
     if (!needsDb(ctx)) return;
     setAs(promptTenant);
@@ -728,5 +760,57 @@ describe('/api/v1/prompts', () => {
       },
     });
     expect(response.status).toBe(404);
+  });
+});
+
+describe('/api/v1/categories reparent children', () => {
+  it('无模板但有子分类：无策略 409，reparent 把子分类挂到回退分类下', async (ctx) => {
+    if (!needsDb(ctx)) return;
+    const tenant = await createTenant('api-cat-reparent');
+    setAs(tenant);
+    const workspaceId = tenant.workspace._id.toString();
+
+    const created = await call(categoriesPost, {
+      method: 'POST',
+      path: '/api/v1/categories',
+      body: { workspaceId, name: '空父' },
+    });
+    expect(created.status).toBe(201);
+    const parentId = (await body<{ category: { id: string } }>(created)).category.id;
+
+    const child = await call(categoriesPost, {
+      method: 'POST',
+      path: '/api/v1/categories',
+      body: { workspaceId, parentId, name: '子类' },
+    });
+    expect(child.status).toBe(201);
+    const childId = (await body<{ category: { id: string } }>(child)).category.id;
+
+    const noStrategy = await call(
+      categoryDelete,
+      { method: 'DELETE', path: `/api/v1/categories/${parentId}` },
+      { id: parentId },
+    );
+    expect(noStrategy.status).toBe(409);
+    expect((await body(noStrategy)).error).toMatchObject({ code: 'CATEGORY_NOT_EMPTY' });
+
+    const deleted = await call(
+      categoryDelete,
+      { method: 'DELETE', path: `/api/v1/categories/${parentId}?strategy=reparent` },
+      { id: parentId },
+    );
+    expect(deleted.status).toBe(200);
+
+    const treeResponse = await call(categoriesGet, {
+      path: `/api/v1/categories?workspaceId=${workspaceId}`,
+    });
+    expect(treeResponse.status).toBe(200);
+    const tree = (
+      await body<{
+        tree: Array<{ id: string; children: Array<{ id: string; name: string }> }>;
+      }>(treeResponse)
+    ).tree;
+    const moved = tree.flatMap((node) => node.children).find((node) => node.id === childId);
+    expect(moved).toMatchObject({ name: '子类' });
   });
 });

@@ -323,8 +323,13 @@ export async function deleteCategory(
     deletedAt: null,
   });
 
-  if (templateCount > 0 && !strategy) throw new ApiError(409, 'CATEGORY_NOT_EMPTY');
-  if (templateCount > 0 && strategy === 'reparent') {
+  const directChildren = categories.filter(
+    (item) => item.parentId?.toString() === category._id.toString(),
+  );
+  if (!strategy && (templateCount > 0 || directChildren.length > 0)) {
+    throw new ApiError(409, 'CATEGORY_NOT_EMPTY');
+  }
+  if (strategy === 'reparent') {
     let fallback = category.parentId?.toString() ?? null;
     if (!fallback || categoryIds.some((id) => id.toString() === fallback)) {
       const workspace = await Workspace.findById(ctx.workspaceId).lean();
@@ -349,7 +354,11 @@ export async function deleteCategory(
       }
     }
 
-    if (fallback) {
+    if (templateCount > 0) {
+      if (!fallback) {
+        // 根分类且没有其他可落点：不丢模板
+        throw new ApiError(409, 'CATEGORY_NOT_EMPTY', '没有可接收模板的上级分类');
+      }
       await PromptTemplate.updateMany(
         { workspaceId: ctx.workspaceId, categoryId: { $in: categoryIds }, deletedAt: null },
         {
@@ -361,15 +370,9 @@ export async function deleteCategory(
           $inc: { rev: 1 },
         },
       );
-    } else {
-      // 根分类且没有其他可落点：交给调用方不指定策略，避免内容丢失
-      throw new ApiError(409, 'CATEGORY_NOT_EMPTY', '没有可接收模板的上级分类');
     }
 
-    // 子分类上移到被删分类的父级（或默认分类）
-    const directChildren = categories.filter(
-      (item) => item.parentId?.toString() === category._id.toString(),
-    );
+    // 子分类上移到被删分类的父级（或默认分类）；无落点时提升为顶级
     const target = await resolveParent(ctx.workspaceId, fallback);
     for (const child of directChildren) {
       const childDoc = await findCategory(ctx.workspaceId, child._id.toString());

@@ -98,3 +98,14 @@ export const compileSchema = z.object({
 });
 
 export type CompileInput = z.infer<typeof compileSchema>;
+
+/** M2 第 4 列只读版本列表分页（不含 compiledText）。 */
+export const versionListQuerySchema = z.object({
+  cursor: z.string().max(500).optional(),
+  limit: z.coerce
+    .number()
+    .int()
+    .min(1, 'limit 至少为 1')
+    .max(LIMITS.maxPageSize, 'limit 最大 100')
+    .optional(),
+});
