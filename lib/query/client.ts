@@ -19,6 +19,7 @@ import type {
   PromptDetail,
   PromptListResponse,
   PromptSummary,
+  VersionDetail,
   VersionListResponse,
 } from '@/lib/workbench/types';
 
@@ -78,6 +79,16 @@ export async function fetchVersions(promptId: string): Promise<VersionListRespon
   );
 }
 
+export async function fetchVersionDetail(
+  promptId: string,
+  versionId: string,
+): Promise<VersionDetail> {
+  const payload = await apiFetch<{ version: VersionDetail }>(
+    `/api/v1/prompts/${encodeURIComponent(promptId)}/versions/${encodeURIComponent(versionId)}`,
+  );
+  return payload.version;
+}
+
 export function meQueryOptions() {
   return queryOptions<MeResponse>({
     queryKey: queryKeys.me(),
@@ -120,6 +131,15 @@ export function versionsQueryOptions(promptId: string) {
   return queryOptions<VersionListResponse>({
     queryKey: queryKeys.versions(promptId),
     queryFn: () => fetchVersions(promptId),
+  });
+}
+
+/** 版本只读快照（预览）：只读 GET，不写模板、不写 CopyEvent。 */
+export function versionDetailQueryOptions(promptId: string, versionId: string) {
+  return queryOptions<VersionDetail>({
+    queryKey: queryKeys.version(promptId, versionId),
+    queryFn: () => fetchVersionDetail(promptId, versionId),
+    staleTime: 60_000,
   });
 }
 

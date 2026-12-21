@@ -18,9 +18,11 @@ import {
   categoriesQueryOptions,
   promptQueryOptions,
   promptsInfiniteQueryOptions,
+  versionsQueryOptions,
 } from '@/lib/query/client';
 import { queryKeys } from '@/lib/query/keys';
 import { findCategory, resolveCategory } from '@/lib/workbench/category-tree';
+import { flushActiveEditor, hasDirtyEditor } from '@/lib/workbench/editor-controller';
 import type { PromptDetail, PromptSummary, Role, WorkspaceInfo } from '@/lib/workbench/types';
 import {
   buildWorkbenchSearch,
@@ -35,6 +37,11 @@ import { readLastCategory, useWorkbenchStore, writeLastCategory } from '@/stores
 
 const TemplateDialogs = dynamic(
   () => import('@/components/workbench/template-dialogs').then((mod) => mod.TemplateDialogs),
+  { ssr: false },
+);
+
+const OutboxSyncBanner = dynamic(
+  () => import('@/components/workbench/outbox-sync-banner').then((mod) => mod.OutboxSyncBanner),
   { ssr: false },
 );
 
@@ -102,6 +109,7 @@ export function WorkbenchShell({
   // 浏览器前进/后退：原生 popstate 也同步 URL
   useEffect(() => {
     const onPopState = () => {
+      if (hasDirtyEditor()) void flushActiveEditor();
       const incoming = parseWorkbenchUrl(new URLSearchParams(window.location.search));
       stateRef.current = incoming;
       setState(incoming);
@@ -147,7 +155,7 @@ export function WorkbenchShell({
   const missingPromptIdsRef = useRef<Set<string>>(new Set());
   const bootedRef = useRef(false);
 
-  // 首次挂载提示：服务端发现的失效深链 / M2 暂不支持的 v
+  // 首次挂载提示：服务端发现的失效深链
   useEffect(() => {
     if (bootedRef.current) return;
     bootedRef.current = true;
@@ -156,11 +164,7 @@ export function WorkbenchShell({
       notifiedStaleRef.current = initial.c;
       pushToast('内容不存在或已删除', 'error');
     }
-    if (parseWorkbenchUrl(new URLSearchParams(initialQueryString)).v) {
-      updateUrl({ v: null });
-      pushToast('版本预览将在 M3 提供，已返回当前模板', 'info');
-    }
-  }, [initialNotice, initialQueryString, updateUrl]);
+  }, [initialNotice, initialQueryString]);
 
   // 记住上次分类：URL 缺 c 且未指定 p 时读取 localStorage
   useEffect(() => {
@@ -213,30 +217,61 @@ export function WorkbenchShell({
       }
       if (event.key !== 'Escape') return;
       if (useWorkbenchStore.getState().promptDialog) return;
+      if (document.querySelector('.modal-content')) return;
+      if (stateRef.current.v) updateUrl({ v: null });
       setVersionDrawerOpen(false);
       setMobilePanel(null);
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [requestSearchFocus, setVersionDrawerOpen, setMobilePanel]);
+  }, [requestSearchFocus, setVersionDrawerOpen, setMobilePanel, updateUrl]);
+
+  // 切换模板/分类/进入预览前：编辑态 dirty 先 flush 保存，失败则中止切换或预览
+  const runWithFlushGuard = useCallback((action: () => void) => {
+    if (!hasDirtyEditor()) {
+      action();
+      return;
+    }
+    void flushActiveEditor().then((outcome) => {
+      if (outcome.ok) action();
+      else pushToast(outcome.message ?? '保存失败，请重试后再切换', 'error');
+    });
+  }, []);
 
   const selectCategory = useCallback(
     (categoryId: string) => {
-      setMobilePanel(null);
-      requestSearchClose();
-      updateUrl({ c: categoryId, p: null, v: null, q: '' });
+      runWithFlushGuard(() => {
+        setMobilePanel(null);
+        requestSearchClose();
+        updateUrl({ c: categoryId, p: null, v: null, q: '' });
+      });
     },
-    [requestSearchClose, setMobilePanel, updateUrl],
+    [requestSearchClose, runWithFlushGuard, setMobilePanel, updateUrl],
   );
 
   const selectPrompt = useCallback(
     (promptId: string) => {
-      setMobilePanel(null);
-      setVersionDrawerOpen(false);
-      updateUrl({ p: promptId, v: null });
+      runWithFlushGuard(() => {
+        setMobilePanel(null);
+        setVersionDrawerOpen(false);
+        updateUrl({ p: promptId, v: null });
+      });
     },
-    [setMobilePanel, setVersionDrawerOpen, updateUrl],
+    [runWithFlushGuard, setMobilePanel, setVersionDrawerOpen, updateUrl],
   );
+
+  const handlePreview = useCallback(
+    (versionId: string) => {
+      runWithFlushGuard(() => {
+        updateUrl({ v: versionId });
+      });
+    },
+    [runWithFlushGuard, updateUrl],
+  );
+
+  const handleExitPreview = useCallback(() => {
+    updateUrl({ v: null });
+  }, [updateUrl]);
 
   const changeQuery = useCallback(
     (patch: WorkbenchQueryPatch) => {
@@ -254,32 +289,50 @@ export function WorkbenchShell({
 
   const handleCreated = useCallback(
     (prompt: PromptDetail) => {
-      requestSearchClose();
-      updateUrl({ c: prompt.categoryId, p: prompt.id, q: '', v: null });
+      runWithFlushGuard(() => {
+        requestSearchClose();
+        updateUrl({ c: prompt.categoryId, p: prompt.id, q: '', v: null });
+      });
     },
-    [requestSearchClose, updateUrl],
+    [requestSearchClose, runWithFlushGuard, updateUrl],
   );
 
   const handleUpdated = useCallback(
     (prompt: PromptDetail, previousCategoryId: string) => {
       if (previousCategoryId !== prompt.categoryId) {
-        updateUrl({ c: prompt.categoryId, p: prompt.id, v: null });
+        runWithFlushGuard(() => {
+          updateUrl({ c: prompt.categoryId, p: prompt.id, v: null });
+        });
       }
     },
-    [updateUrl],
+    [runWithFlushGuard, updateUrl],
   );
 
   const handleDeleted = useCallback(
     (prompt: PromptSummary) => {
-      if (stateRef.current.p === prompt.id) updateUrl({ p: null });
+      if (stateRef.current.p === prompt.id) updateUrl({ p: null, v: null });
     },
     [updateUrl],
+  );
+
+  const handlePromptDuplicated = useCallback(
+    (prompt: PromptDetail) => {
+      queryClient.setQueryData(promptQueryOptions(prompt.id).queryKey, prompt);
+      queryClient.setQueryData(versionsQueryOptions(prompt.id).queryKey, {
+        items: [],
+        nextCursor: null,
+      });
+      updateUrl({ c: prompt.categoryId, p: prompt.id, v: null });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.promptsRoot(workspace.id) });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.categories(workspace.id) });
+    },
+    [queryClient, updateUrl, workspace.id],
   );
 
   const handleMissingPrompt = useCallback(
     (missingId: string) => {
       missingPromptIdsRef.current.add(missingId);
-      if (stateRef.current.p === missingId) updateUrl({ p: null });
+      if (stateRef.current.p === missingId) updateUrl({ p: null, v: null });
       void queryClient.invalidateQueries({ queryKey: queryKeys.promptsRoot(workspace.id) });
       void queryClient.invalidateQueries({ queryKey: queryKeys.categories(workspace.id) });
     },
@@ -299,6 +352,7 @@ export function WorkbenchShell({
         data-mobile-panel={mobilePanel ?? 'none'}
       >
         <TopBar workspace={workspace} role={role} />
+        <OutboxSyncBanner userId={userId} workspaceId={workspace.id} />
         <CategoryRail
           workspaceId={workspace.id}
           selectedId={selectedCategoryId}
@@ -321,12 +375,22 @@ export function WorkbenchShell({
         <EditorPane
           promptId={state.p}
           userId={userId}
+          workspaceId={workspace.id}
           canEdit={canEdit}
           categories={categories}
           selectedCategoryId={selectedCategoryId}
+          previewVersionId={state.v}
+          onPreviewExit={handleExitPreview}
+          onPromptDuplicated={handlePromptDuplicated}
           onMissingPrompt={handleMissingPrompt}
         />
-        <VersionPane promptId={state.p} />
+        <VersionPane
+          promptId={state.p}
+          canEdit={canEdit}
+          previewVersionId={state.v}
+          onPreview={handlePreview}
+          onExitPreview={handleExitPreview}
+        />
         <ResponsiveRail />
         <div className="workbench__backdrop" onClick={closeOverlays} aria-hidden="true" />
       </div>

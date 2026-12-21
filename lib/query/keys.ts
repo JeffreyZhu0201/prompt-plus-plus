@@ -19,6 +19,7 @@ export const queryKeys = {
   promptsRoot: (workspaceId: string) => ['prompts', workspaceId] as const,
   prompt: (promptId: string) => ['prompt', promptId] as const,
   versions: (promptId: string) => ['versions', promptId] as const,
+  version: (promptId: string, versionId: string) => ['version', promptId, versionId] as const,
 };
 
 export function isPromptListKey(key: readonly unknown[], workspaceId?: string): boolean {

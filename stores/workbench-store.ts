@@ -99,6 +99,22 @@ type WorkbenchStore = {
   promptDialog: PromptDialogState | null;
   openPromptDialog: (dialog: PromptDialogState) => void;
   closePromptDialog: () => void;
+
+  /* 编辑模式偏好（按 promptId 记忆；PLAN §6.4） */
+  editModeByPrompt: Record<string, boolean>;
+  setEditModePreference: (promptId: string, editing: boolean) => void;
+
+  /* 新版本高亮（第 4 列前插后 2s，PLAN §3.5.2） */
+  highlightVersion: { promptId: string; versionId: string; nonce: number } | null;
+  highlightVersionNow: (promptId: string, versionId: string) => void;
+  clearHighlightVersion: () => void;
+
+  /* 编辑模式开关状态（动态加载的编辑器会话同步到列头，PLAN §3.4.1） */
+  editorHeader: Record<string, { checked: boolean; disabled: boolean; disabledReason: string }>;
+  setEditorHeader: (
+    promptId: string,
+    header: { checked: boolean; disabled: boolean; disabledReason: string },
+  ) => void;
 };
 
 export const useWorkbenchStore = create<WorkbenchStore>()((set, get) => ({
@@ -152,4 +168,36 @@ export const useWorkbenchStore = create<WorkbenchStore>()((set, get) => ({
   openPromptDialog: (dialog) =>
     set({ promptDialog: dialog, mobilePanel: null, versionDrawerOpen: false }),
   closePromptDialog: () => set({ promptDialog: null }),
+
+  editModeByPrompt: {},
+  setEditModePreference: (promptId, editing) =>
+    set((state) => ({
+      editModeByPrompt: { ...state.editModeByPrompt, [promptId]: editing },
+    })),
+
+  highlightVersion: null,
+  highlightVersionNow: (promptId, versionId) =>
+    set((state) => ({
+      highlightVersion: {
+        promptId,
+        versionId,
+        nonce: (state.highlightVersion?.nonce ?? 0) + 1,
+      },
+    })),
+  clearHighlightVersion: () => set({ highlightVersion: null }),
+
+  editorHeader: {},
+  setEditorHeader: (promptId, header) =>
+    set((state) => {
+      const current = state.editorHeader[promptId];
+      if (
+        current &&
+        current.checked === header.checked &&
+        current.disabled === header.disabled &&
+        current.disabledReason === header.disabledReason
+      ) {
+        return state;
+      }
+      return { editorHeader: { ...state.editorHeader, [promptId]: header } };
+    }),
 }));

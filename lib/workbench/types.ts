@@ -67,6 +67,8 @@ export type VersionSummary = {
   templateId: string;
   versionNo: number;
   charCount: number;
+  /** 该快照被存档命中的次数（含去重命中）。 */
+  useCount?: number;
   createdAt: string | null;
   createdBy: string | null;
 };
@@ -74,6 +76,32 @@ export type VersionSummary = {
 export type VersionListResponse = {
   items: VersionSummary[];
   nextCursor: string | null;
+};
+
+export type VersionDetail = VersionSummary & {
+  blocks: PromptBlock[];
+  values: Record<string, string>;
+  compiledText: string;
+  contentHash: string;
+  source: string;
+};
+
+export type CopyVersionInfo = {
+  id: string;
+  versionNo: number;
+  createdAt: string | null;
+  charCount: number;
+};
+
+export type CopyResponse = {
+  deduped: boolean;
+  copyCount: number;
+  copyId: string;
+  version: CopyVersionInfo;
+  charCount: number;
+  softLimitReached: boolean;
+  replayed?: boolean;
+  dedupeOfVersionNo?: number;
 };
 
 export type UserInfo = {

@@ -1,27 +1,53 @@
 'use client';
 
-import { useQuery } from '@tanstack/react-query';
-import { X } from 'lucide-react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { Trash2, X } from 'lucide-react';
+import dynamic from 'next/dynamic';
+import { useEffect, useState } from 'react';
 
 import { EmptyState, ErrorPanel, Skeleton, SkeletonRows } from '@/components/ui/feedback';
+import { pushToast } from '@/components/ui/toast';
 import { apiErrorMessage } from '@/lib/api/client';
 import { promptQueryOptions, versionsQueryOptions } from '@/lib/query/client';
+import { queryKeys } from '@/lib/query/keys';
 import { formatAbsoluteTime, formatRelativeTime } from '@/lib/workbench/format';
+import type { VersionSummary } from '@/lib/workbench/types';
+import { cn } from '@/lib/utils/cn';
 import { useWorkbenchStore } from '@/stores/workbench-store';
+
+const VersionDeleteDialog = dynamic(
+  () =>
+    import('@/components/workbench/version-delete-dialog').then((mod) => mod.VersionDeleteDialog),
+  { ssr: false },
+);
 
 type VersionPaneProps = {
   promptId: string | null;
+  canEdit?: boolean;
+  previewVersionId?: string | null;
+  onPreview?: (versionId: string) => void;
+  onExitPreview?: () => void;
 };
 
 /**
  * 第 4 列：版本存档（PLAN §3.3 / §3.5.3 / §6.3）。
- * - 首行常驻 `latest`（当前模板，不占 versionNo）；
+ * - 首行常驻 `latest`（当前模板，不占 versionNo），点击退出预览；
  * - 无快照时在其下显示「复制后会在这里留下第一条快照。」；
- * - 快照行只读展示；版本预览与删除在 M3 接入（M2 不触发 v 状态）。
- * 1024–1279 时由 CSS 变为右侧抽屉，列头按钮「版本 (n)」打开。
+ * - 快照行显示版本号、相对时间、字数与使用次数；点击进入第 3 列只读预览；
+ * - owner/editor 可删除快照（软删除，二次确认）；
+ * - 1024–1279 时由 CSS 变为右侧抽屉，列头按钮「版本 (n)」打开。
  */
-export function VersionPane({ promptId }: VersionPaneProps) {
+export function VersionPane({
+  promptId,
+  canEdit = false,
+  previewVersionId = null,
+  onPreview,
+  onExitPreview,
+}: VersionPaneProps) {
+  const queryClient = useQueryClient();
   const setVersionDrawerOpen = useWorkbenchStore((state) => state.setVersionDrawerOpen);
+  const highlightVersion = useWorkbenchStore((state) => state.highlightVersion);
+  const clearHighlightVersion = useWorkbenchStore((state) => state.clearHighlightVersion);
   const promptQuery = useQuery({
     ...promptQueryOptions(promptId ?? ''),
     enabled: Boolean(promptId),
@@ -31,8 +57,54 @@ export function VersionPane({ promptId }: VersionPaneProps) {
     enabled: Boolean(promptId && promptQuery.data),
   });
 
+  const [highlightId, setHighlightId] = useState<string | null>(null);
+  const [pendingDelete, setPendingDelete] = useState<VersionSummary | null>(null);
+  const [deleting, setDeleting] = useState(false);
+
+  useEffect(() => {
+    if (!highlightVersion || highlightVersion.promptId !== promptId) return;
+    setHighlightId(highlightVersion.versionId);
+    const timer = window.setTimeout(() => {
+      setHighlightId(null);
+      clearHighlightVersion();
+    }, 2000);
+    return () => window.clearTimeout(timer);
+  }, [highlightVersion, promptId, clearHighlightVersion]);
+
   const prompt = promptId ? promptQuery.data : undefined;
   const versions = versionsQuery.data?.items ?? [];
+  const previewing = Boolean(previewVersionId);
+
+  async function confirmDelete() {
+    if (!promptId || !pendingDelete || deleting) return;
+    const target = pendingDelete;
+    setDeleting(true);
+    try {
+      const { deleteVersionRemote } = await import('@/lib/workbench/copy-client');
+      await deleteVersionRemote(promptId, target.id);
+      queryClient.setQueryData<{ items: VersionSummary[]; nextCursor: string | null }>(
+        versionsQueryOptions(promptId).queryKey,
+        (old) => (old ? { ...old, items: old.items.filter((item) => item.id !== target.id) } : old),
+      );
+      pushToast(`已删除 V${target.versionNo} 快照`, 'success');
+      setPendingDelete(null);
+      if (previewVersionId === target.id) onExitPreview?.();
+      queryClient.removeQueries({ queryKey: queryKeys.version(promptId, target.id), exact: true });
+      // 列表中的 useCount 等汇总信息以服务端为准
+      void queryClient.invalidateQueries({ queryKey: queryKeys.versions(promptId), exact: true });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.prompt(promptId), exact: true });
+    } catch (error) {
+      pushToast(apiErrorMessage(error), 'error');
+    } finally {
+      setDeleting(false);
+    }
+  }
+
+  function handlePreview(version: VersionSummary) {
+    if (previewVersionId === version.id) return;
+    setVersionDrawerOpen(false);
+    onPreview?.(version.id);
+  }
 
   return (
     <section
@@ -73,10 +145,13 @@ export function VersionPane({ promptId }: VersionPaneProps) {
           <>
             <button
               type="button"
-              className="latest-row latest-row--selected"
-              aria-current="true"
+              className={cn('latest-row', !previewing && 'latest-row--selected')}
+              aria-current={!previewing ? 'true' : undefined}
               title="当前模板（latest）"
-              onClick={() => setVersionDrawerOpen(false)}
+              onClick={() => {
+                onExitPreview?.();
+                setVersionDrawerOpen(false);
+              }}
             >
               <span className="latest-row__badge">latest</span>
               <span className="latest-row__label">当前模板</span>
@@ -106,24 +181,68 @@ export function VersionPane({ promptId }: VersionPaneProps) {
               <p className="version-empty">复制后会在这里留下第一条快照。</p>
             ) : (
               <ul className="list version-list" aria-label="版本快照">
-                {versions.map((version) => (
-                  <li key={version.id} className="version-row version-row--static">
-                    <div className="version-row__head">
-                      <span className="version-row__no">V{version.versionNo}</span>
-                      <time
-                        className="version-row__time"
-                        dateTime={version.createdAt ?? undefined}
-                        title={
-                          version.createdAt ? formatAbsoluteTime(version.createdAt) : '创建时间未知'
-                        }
-                        suppressHydrationWarning
-                      >
-                        {formatRelativeTime(version.createdAt)}
-                      </time>
-                    </div>
-                    <p className="version-row__meta">{version.charCount} 字符 · 只读快照</p>
-                  </li>
-                ))}
+                {versions.map((version) => {
+                  const selected = previewVersionId === version.id;
+                  const highlighted = highlightId === version.id;
+                  return (
+                    <li
+                      key={version.id}
+                      className={cn(
+                        'version-row',
+                        'version-row--clickable',
+                        selected && 'version-row--selected',
+                        highlighted && 'version-row--new',
+                      )}
+                      role="button"
+                      tabIndex={0}
+                      aria-label={`查看 V${version.versionNo} 快照`}
+                      aria-current={selected ? 'true' : undefined}
+                      onClick={() => handlePreview(version)}
+                      onKeyDown={(event) => {
+                        if (event.key !== 'Enter' && event.key !== ' ') return;
+                        if (event.target !== event.currentTarget) return;
+                        event.preventDefault();
+                        handlePreview(version);
+                      }}
+                    >
+                      <div className="version-row__head">
+                        <span className="version-row__no">V{version.versionNo}</span>
+                        <time
+                          className="version-row__time"
+                          dateTime={version.createdAt ?? undefined}
+                          title={
+                            version.createdAt
+                              ? formatAbsoluteTime(version.createdAt)
+                              : '创建时间未知'
+                          }
+                          suppressHydrationWarning
+                        >
+                          {formatRelativeTime(version.createdAt)}
+                        </time>
+                        {canEdit ? (
+                          <button
+                            type="button"
+                            className="version-row__delete"
+                            aria-label={`删除 V${version.versionNo} 快照`}
+                            title={`删除 V${version.versionNo} 快照`}
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              setPendingDelete(version);
+                            }}
+                          >
+                            <Trash2 size={13} strokeWidth={1.5} aria-hidden="true" />
+                          </button>
+                        ) : null}
+                      </div>
+                      <p className="version-row__meta">
+                        {version.charCount} 字符 · 只读快照
+                        {(version.useCount ?? 0) > 0 ? (
+                          <span className="version-row__uses"> · 使用 {version.useCount} 次</span>
+                        ) : null}
+                      </p>
+                    </li>
+                  );
+                })}
               </ul>
             )}
 
@@ -135,6 +254,15 @@ export function VersionPane({ promptId }: VersionPaneProps) {
           </>
         ) : null}
       </div>
+
+      {pendingDelete ? (
+        <VersionDeleteDialog
+          version={pendingDelete}
+          deleting={deleting}
+          onCancel={() => setPendingDelete(null)}
+          onConfirm={() => void confirmDelete()}
+        />
+      ) : null}
     </section>
   );
 }
