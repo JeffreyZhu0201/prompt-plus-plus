@@ -1,10 +1,8 @@
 import bcrypt from 'bcryptjs';
 import mongoose from 'mongoose';
-import { nanoid } from 'nanoid';
-
 import { ensureIndexes } from '../lib/db/indexes';
-import { Category, Membership, PromptTemplate, User, Workspace } from '../lib/db/models';
-import { parse, render, toBlocks } from '../lib/prompt/blocks';
+import { Category, Membership, User, Workspace } from '../lib/db/models';
+import { installBuiltinTemplates } from '../lib/seed/install';
 import { loadEnvFile } from './lib/load-env';
 import { SEED_TEMPLATES } from './seed-data';
 
@@ -94,42 +92,17 @@ async function seed() {
     );
   }
 
-  let inserted = 0;
-  for (const template of SEED_TEMPLATES) {
-    const existing = await PromptTemplate.findOne({
-      workspaceId: workspace._id,
-      title: template.title,
-      deletedAt: null,
-    });
-    if (existing) continue;
-
-    const categoryId = categories.get(template.category);
-    if (!categoryId) throw new Error(`种子分类缺失：${template.category}`);
-
-    const content = parse(template.raw, { meta: template.meta });
-    await PromptTemplate.create({
-      workspaceId: workspace._id,
-      categoryId,
-      title: template.title,
-      description: template.description,
-      blocks: toBlocks(content, () => nanoid(12)),
-      rawTemplate: render(content),
-      tags: template.tags,
-      createdBy: user._id,
-      updatedBy: user._id,
-    });
-    inserted += 1;
-  }
+  const installed = await installBuiltinTemplates({
+    workspaceId: workspace._id,
+    userId: user._id,
+    categories: Array.from(categories, ([name, id]) => ({ id, name })),
+  });
+  const inserted = installed.created;
 
   // 重算 templateCount，保证重复执行也收敛到真实值
   for (const [name, categoryId] of categories) {
-    const count = await PromptTemplate.countDocuments({
-      workspaceId: workspace._id,
-      categoryId,
-      deletedAt: null,
-    });
-    await Category.updateOne({ _id: categoryId }, { $set: { templateCount: count } });
-    console.log(`  ${name}: ${count} 个模板`);
+    const count = await Category.findOne({ _id: categoryId }).select('templateCount').lean();
+    console.log(`  ${name}: ${count?.templateCount ?? 0} 个模板`);
   }
 
   console.log(

@@ -1,10 +1,12 @@
+import type { Types } from 'mongoose';
 import { customAlphabet } from 'nanoid';
 
 import { ApiError } from '@/lib/api/error';
 import { hashPassword } from '@/lib/auth/password';
 import { connectDB } from '@/lib/db/mongoose';
-import { Category, Membership, User, Workspace } from '@/lib/db/models';
+import { Category, Membership, PromptTemplate, User, Workspace } from '@/lib/db/models';
 import type { IUser, IWorkspace } from '@/lib/db/models';
+import { installBuiltinTemplates } from '@/lib/seed/install';
 import type { RegisterInput } from '@/lib/schemas/auth';
 
 /**
@@ -77,6 +79,11 @@ async function compensate(created: {
     }
   };
 
+  if (created.workspaceId) {
+    await attempt('templates', () =>
+      PromptTemplate.deleteMany({ workspaceId: created.workspaceId }),
+    );
+  }
   if (created.categoryIds?.length) {
     await attempt('categories', () => Category.deleteMany({ _id: { $in: created.categoryIds } }));
   }
@@ -129,7 +136,7 @@ export async function registerUser(input: RegisterInput): Promise<{
     created.membershipId = membership._id;
 
     const categoryIds: unknown[] = [];
-    const categories: Array<{ _id: { toString(): string }; name: string }> = [];
+    const categories: Array<{ _id: Types.ObjectId; name: string }> = [];
     for (const item of DEFAULT_CATEGORIES) {
       const category = await Category.create({
         workspaceId: workspace._id,
@@ -151,6 +158,14 @@ export async function registerUser(input: RegisterInput): Promise<{
       { _id: workspace._id },
       { $set: { 'settings.defaultCategoryId': defaultCategory._id } },
     );
+
+    // M4：把 6 条内置示例模板复制进新用户自己的 workspace（不跨租户共享读取）
+    await installBuiltinTemplates({
+      workspaceId: workspace._id as unknown as Types.ObjectId,
+      userId: user._id as unknown as Types.ObjectId,
+      categories: categories.map((category) => ({ id: category._id, name: category.name })),
+    });
+
     // 返回刚写入设置后的文档（toWorkspaceDto 读取 settings）
     const fresh = (await Workspace.findById(workspace._id).lean()) as WorkspaceDoc | null;
 
