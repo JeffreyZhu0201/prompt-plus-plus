@@ -36,6 +36,7 @@ export async function installBuiltinTemplates(
 ): Promise<InstallBuiltinTemplatesResult> {
   const categoryByName = new Map(input.categories.map((item) => [item.name, item]));
   const templateIds: Types.ObjectId[] = [];
+  const nextSortOrder = new Map<string, number>();
   let created = 0;
   let skipped = 0;
 
@@ -56,9 +57,24 @@ export async function installBuiltinTemplates(
     }
 
     const content = parse(template.raw, { meta: template.meta });
+    const categoryKey = String(category.id);
+    let sortOrder = nextSortOrder.get(categoryKey);
+    if (sortOrder === undefined) {
+      const last = await PromptTemplate.findOne({
+        workspaceId: input.workspaceId,
+        categoryId: category.id,
+        deletedAt: null,
+      })
+        .sort({ sortOrder: -1 })
+        .select('sortOrder')
+        .lean();
+      sortOrder = (last?.sortOrder ?? 0) + 100;
+    }
+    nextSortOrder.set(categoryKey, sortOrder + 100);
     const doc = await PromptTemplate.create({
       workspaceId: input.workspaceId,
       categoryId: category.id,
+      sortOrder,
       title: template.title,
       description: template.description,
       blocks: toBlocks(content, () => nanoid(12)),

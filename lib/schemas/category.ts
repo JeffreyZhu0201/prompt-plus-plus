@@ -35,3 +35,12 @@ export const categoryListQuerySchema = z.object({
 export const categoryDeleteQuerySchema = z.object({
   strategy: z.enum(['reparent', 'archive']).optional(),
 });
+
+/** POST /api/v1/categories/reorder：同父级分类批量重排（editor+）。 */
+export const categoryReorderSchema = z.object({
+  workspaceId: objectIdSchema,
+  parentId: objectIdSchema.nullable().optional(),
+  orderedIds: z.array(objectIdSchema).min(1, '排序列表不能为空').max(500, '排序列表过长'),
+});
+
+export type CategoryReorderInput = z.infer<typeof categoryReorderSchema>;

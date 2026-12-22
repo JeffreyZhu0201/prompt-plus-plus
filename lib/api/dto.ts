@@ -167,6 +167,7 @@ export type PromptLike = {
   description?: string;
   tags?: string[];
   status: string;
+  sortOrder?: number;
   rev: number;
   versionCounter?: number;
   lastVersionNo?: number;
@@ -185,6 +186,7 @@ export type PromptSummaryDto = {
   description: string;
   tags: string[];
   status: string;
+  sortOrder: number;
   rev: number;
   lastVersionNo: number;
   copyCount: number;
@@ -201,6 +203,7 @@ export function toPromptSummaryDto(prompt: PromptLike): PromptSummaryDto {
     description: prompt.description ?? '',
     tags: prompt.tags ?? [],
     status: prompt.status,
+    sortOrder: prompt.sortOrder ?? 0,
     rev: prompt.rev,
     lastVersionNo: prompt.lastVersionNo ?? 0,
     copyCount: prompt.copyCount ?? 0,
@@ -237,6 +240,8 @@ export type VersionLike = {
   compiledText?: string;
   contentHash?: string;
   source?: string;
+  rev?: number;
+  updatedAt?: DateLike;
   deletedAt?: DateLike;
 };
 
@@ -247,7 +252,10 @@ export type VersionSummaryDto = {
   charCount: number;
   /** 该快照被「存档并复制」命中的次数（含去重命中）。 */
   useCount: number;
+  /** 快照内容乐观锁版本号（编辑快照时用于 PATCH）。 */
+  rev: number;
   createdAt: string | null;
+  updatedAt: string | null;
   createdBy: string | null;
 };
 
@@ -258,7 +266,9 @@ export function toVersionSummaryDto(version: VersionLike, useCount = 0): Version
     versionNo: version.versionNo,
     charCount: version.charCount,
     useCount,
+    rev: version.rev ?? 1,
     createdAt: iso(version.createdAt),
+    updatedAt: iso(version.updatedAt),
     createdBy: id(version.createdBy),
   };
 }

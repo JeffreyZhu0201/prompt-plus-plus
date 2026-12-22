@@ -82,7 +82,7 @@ export const promptListQuerySchema = z.object({
     .enum(['true', 'false'])
     .optional()
     .transform((value) => value === 'true'),
-  sort: z.enum(['updatedAt', 'createdAt', 'title', 'copyCount']).optional(),
+  sort: z.enum(['updatedAt', 'createdAt', 'title', 'copyCount', 'manual']).optional(),
   order: z.enum(['asc', 'desc']).optional(),
   cursor: z.string().max(500).optional(),
   limit: z.coerce
@@ -135,3 +135,25 @@ export const promptDuplicateSchema = z.object({
 });
 
 export type PromptDuplicateInput = z.infer<typeof promptDuplicateSchema>;
+
+/** POST /api/v1/prompts/reorder：同分类内手动排序（editor+，需 sort=manual 下使用）。 */
+export const promptReorderSchema = z.object({
+  workspaceId: objectIdSchema,
+  categoryId: objectIdSchema,
+  orderedIds: z.array(objectIdSchema).min(1, '排序列表不能为空').max(500, '排序列表过长'),
+});
+
+export type PromptReorderInput = z.infer<typeof promptReorderSchema>;
+
+/**
+ * PATCH /api/v1/prompts/:id/versions/:versionId（editor+）：
+ * 只编辑该快照的 blocks（及可选 values），服务端重算 compiledText/contentHash；
+ * rev 为快照乐观锁版本号（回调后 +1）。
+ */
+export const versionPatchSchema = z.object({
+  rev: z.number().int().min(1, 'rev 无效'),
+  blocks: z.array(blockSchema).max(LIMITS.blocks, 'Block 数量超限'),
+  values: z.record(z.string().min(1).max(64), z.string().max(100_000)).optional(),
+});
+
+export type VersionPatchInput = z.infer<typeof versionPatchSchema>;

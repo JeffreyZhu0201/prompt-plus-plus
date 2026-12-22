@@ -20,6 +20,7 @@ export const LIMITS = {
   versionsSoft: 200,
   versionsHard: 500,
   blankKeyLength: 24,
+  reorderMax: 500,
   pageSize: 20,
   maxPageSize: 100,
   userName: 40,

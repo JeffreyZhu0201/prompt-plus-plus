@@ -49,6 +49,7 @@ const MODELS: Array<{ model: Model<unknown>; expected: ExpectedIndex[] }> = [
     model: PromptTemplate as Model<unknown>,
     expected: [
       { name: 'prompttemplates_workspace_category_updated' },
+      { name: 'prompttemplates_workspace_category_sort' },
       { name: 'prompttemplates_workspace_status_updated' },
       { name: 'prompttemplates_workspace_title' },
       { name: 'prompttemplates_search' },

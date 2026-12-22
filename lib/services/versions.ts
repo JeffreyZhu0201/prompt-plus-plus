@@ -11,6 +11,12 @@ import { decodeCursor, encodeCursor } from '@/lib/api/pagination';
 import { connectDB } from '@/lib/db/mongoose';
 import { CopyEvent, PromptTemplate, PromptVersion } from '@/lib/db/models';
 import { LIMITS } from '@/lib/limits';
+import { normalize } from '@/lib/prompt/blocks';
+import { compile } from '@/lib/prompt/compile';
+import { contentHash as computeContentHash } from '@/lib/prompt/hash';
+import type { BlockContent } from '@/lib/prompt/types';
+import type { VersionPatchInput } from '@/lib/schemas/prompt';
+import { assertBlankLimit, storageFromInputBlocks } from '@/lib/services/prompts';
 
 import type { TenantContext } from '@/lib/auth/guards';
 
@@ -137,6 +143,102 @@ export async function listVersionsForMember(
         ? encodeCursor(new Date(last.createdAt).toISOString(), last._id.toString())
         : null,
   };
+}
+
+function valuesToRecord(
+  values: Map<string, string> | Record<string, string> | undefined,
+): Record<string, string> {
+  if (!values) return {};
+  if (values instanceof Map) return Object.fromEntries(values.entries());
+  const result: Record<string, string> = {};
+  for (const [key, value] of Object.entries(values)) {
+    if (typeof value === 'string') result[key] = value;
+  }
+  return result;
+}
+
+/**
+ * PATCH /api/v1/prompts/:id/versions/:versionId（owner / editor）：
+ * 只编辑该历史快照，不改模板/latest 的 blocks、rev 或 lastVersionNo，也不产生新版本。
+ *
+ * - `rev` 为快照乐观锁版本号：不匹配 → 409 REV_CONFLICT（不写库）；
+ * - blocks / values 重算 compiledText、contentHash 与 charCount（校验 65,536 字符上限）；
+ * - contentHash 变更后，若该快照恰是「最新未删除版本」，后续 POST /copies 的去重
+ *   将以它的新 hash 比较；旧版本被编辑不影响最新版本的去重比较；
+ * - 跨租户 / 已删除 / 不存在 → 404。
+ */
+export async function patchVersionForMember(
+  ctx: TenantContext,
+  templateId: string,
+  versionId: string,
+  input: VersionPatchInput,
+): Promise<VersionDetailDto> {
+  await connectDB();
+  const template = await findTemplateForMember(ctx, templateId);
+  if (!OBJECT_ID_PATTERN.test(versionId)) throw new ApiError(404, 'NOT_FOUND');
+
+  const version = await PromptVersion.findOne({
+    _id: versionId,
+    templateId: template._id,
+    workspaceId: ctx.workspaceId,
+    deletedAt: null,
+  }).lean();
+  if (!version) throw new ApiError(404, 'NOT_FOUND');
+
+  const currentRev = version.rev ?? 1;
+  if (input.rev !== currentRev) throw new ApiError(409, 'REV_CONFLICT');
+
+  const blocks = storageFromInputBlocks(
+    input.blocks as Parameters<typeof storageFromInputBlocks>[0],
+  );
+  assertBlankLimit(blocks);
+
+  const keys = new Set<string>();
+  for (const block of blocks) if (block.type === 'blank') keys.add(block.key);
+
+  const sourceValues = input.values !== undefined ? input.values : valuesToRecord(version.values);
+  const values: Record<string, string> = {};
+  for (const [key, value] of Object.entries(sourceValues)) {
+    if (keys.has(key) && typeof value === 'string') values[key] = value;
+  }
+
+  const compiled = compile(normalize(blocks as BlockContent[]), values);
+  if (compiled.charCount > LIMITS.compiledText) {
+    throw new ApiError(413, 'LIMIT_EXCEEDED', `提示词超过 ${LIMITS.compiledText} 字符`, {
+      fields: { compiledText: '编译结果超出长度限制' },
+    });
+  }
+
+  const contentHash = computeContentHash(compiled.compiledText);
+  const now = new Date();
+  // 兼容 2026-12-22 之前未写入 rev 的旧快照（视作 rev=1）
+  const revFilter =
+    currentRev === 1 ? { $or: [{ rev: 1 }, { rev: { $exists: false } }] } : { rev: currentRev };
+  const updated = await PromptVersion.findOneAndUpdate(
+    {
+      _id: versionId,
+      templateId: template._id,
+      workspaceId: ctx.workspaceId,
+      deletedAt: null,
+      ...revFilter,
+    },
+    {
+      $set: {
+        blocks,
+        values: new Map(Object.entries(values)),
+        compiledText: compiled.compiledText,
+        contentHash,
+        charCount: compiled.charCount,
+        rev: currentRev + 1,
+        updatedAt: now,
+      },
+    },
+    { new: true },
+  ).lean();
+  if (!updated) throw new ApiError(409, 'REV_CONFLICT');
+
+  const useCount = await countVersionUsage(template._id, updated._id as Types.ObjectId);
+  return toVersionDetailDto(updated, useCount);
 }
 
 /**

@@ -20,6 +20,8 @@ export interface IPromptTemplate {
   rawTemplate: string;
   tags: string[];
   status: PromptStatus;
+  /** 同分类内手动排序序号（越小越靠前；sort=manual 使用）。 */
+  sortOrder: number;
   /** 乐观锁业务版本号，从 1 开始。 */
   rev: number;
   /** 版本号分配器，只增。 */
@@ -44,6 +46,7 @@ const promptTemplateSchema = new Schema<IPromptTemplate>(
     rawTemplate: { type: String, default: '' },
     tags: { type: [String], default: [] },
     status: { type: String, enum: PROMPT_STATUSES, default: 'active' },
+    sortOrder: { type: Number, default: 0 },
     rev: { type: Number, default: 1 },
     versionCounter: { type: Number, default: 0 },
     lastVersionNo: { type: Number, default: 0 },
@@ -68,6 +71,10 @@ promptTemplateSchema.index(
 promptTemplateSchema.index(
   { workspaceId: 1, status: 1, updatedAt: -1 },
   { name: 'prompttemplates_workspace_status_updated' },
+);
+promptTemplateSchema.index(
+  { workspaceId: 1, categoryId: 1, sortOrder: 1, _id: 1 },
+  { name: 'prompttemplates_workspace_category_sort' },
 );
 promptTemplateSchema.index(
   { workspaceId: 1, title: 1 },

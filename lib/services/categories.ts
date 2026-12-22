@@ -7,6 +7,7 @@ import { Category, PromptTemplate, Workspace } from '@/lib/db/models';
 import type { ICategory } from '@/lib/db/models';
 import { LIMITS } from '@/lib/limits';
 
+import type { CategoryReorderInput } from '@/lib/schemas/category';
 import type { TenantContext } from '@/lib/auth/guards';
 import { requireMembership } from '@/lib/auth/guards';
 
@@ -449,4 +450,69 @@ export async function categoryContext(categoryId: string): Promise<TenantContext
     .lean();
   if (!category) throw new ApiError(404, 'NOT_FOUND');
   return requireMembership(category.workspaceId.toString());
+}
+
+/**
+ * POST /api/v1/categories/reorder（editor+）：
+ * 同一父级下全部未删除分类的批量手动排序；`orderedIds` 必须恰好覆盖该父级全部分类。
+ * 成功后将 sortOrder 写为 (index + 1) * 100（不改动 name/path/depth）。
+ */
+export async function reorderCategories(
+  ctx: TenantContext,
+  input: CategoryReorderInput,
+): Promise<{ items: Array<{ id: string; sortOrder: number }> }> {
+  await connectDB();
+  const parentId = input.parentId ?? null;
+  if (parentId) {
+    const parent = await Category.findOne({
+      _id: parentId,
+      workspaceId: ctx.workspaceId,
+      deletedAt: null,
+    })
+      .select('_id')
+      .lean();
+    if (!parent) throw new ApiError(404, 'NOT_FOUND');
+  }
+
+  const unique = new Set(input.orderedIds);
+  if (unique.size !== input.orderedIds.length) {
+    throw new ApiError(400, 'VALIDATION_FAILED', '排序列表包含重复分类', {
+      fields: { orderedIds: '排序列表包含重复分类' },
+    });
+  }
+
+  const siblings = await Category.find({
+    workspaceId: ctx.workspaceId,
+    parentId: parentId ?? null,
+    deletedAt: null,
+  })
+    .select('_id')
+    .lean();
+
+  if (
+    siblings.length !== input.orderedIds.length ||
+    !siblings.every((item) => unique.has(item._id.toString()))
+  ) {
+    throw new ApiError(400, 'VALIDATION_FAILED', '排序列表必须包含同级全部分类', {
+      fields: { orderedIds: '排序列表必须包含同级全部分类' },
+    });
+  }
+
+  const items = input.orderedIds.map((id, index) => ({ id, sortOrder: (index + 1) * 100 }));
+  const now = new Date();
+  await Category.bulkWrite(
+    items.map((item) => ({
+      updateOne: {
+        filter: { _id: item.id, workspaceId: ctx.workspaceId, deletedAt: null },
+        update: {
+          $set: {
+            sortOrder: item.sortOrder,
+            updatedAt: now,
+            updatedBy: ctx.userId,
+          },
+        },
+      },
+    })) as unknown as Parameters<typeof Category.bulkWrite>[0],
+  );
+  return { items };
 }

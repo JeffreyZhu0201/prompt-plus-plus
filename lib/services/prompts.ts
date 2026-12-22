@@ -19,6 +19,7 @@ import type { Block, BlockContent } from '@/lib/prompt/types';
 import type {
   PromptCreateInput,
   PromptDuplicateInput,
+  PromptReorderInput,
   PromptUpdateInput,
 } from '@/lib/schemas/prompt';
 
@@ -32,7 +33,7 @@ const newBlockId = () => nanoid(12);
 
 type InputBlock = NonNullable<PromptCreateInput['blocks']>[number];
 
-function storageFromInputBlocks(blocks: InputBlock[]): Block[] {
+export function storageFromInputBlocks(blocks: InputBlock[]): Block[] {
   return blocks
     .filter((block) => block.type === 'blank' || block.text.length > 0)
     .map((block) =>
@@ -42,7 +43,7 @@ function storageFromInputBlocks(blocks: InputBlock[]): Block[] {
     );
 }
 
-function assertBlankLimit(content: BlockContent[]): void {
+export function assertBlankLimit(content: BlockContent[]): void {
   const stats = blockStats(content);
   if (stats.blanks > LIMITS.blanks) {
     throw new ApiError(413, 'LIMIT_EXCEEDED', `空位最多 ${LIMITS.blanks} 个`);
@@ -60,6 +61,14 @@ function canonicalFromCreate(input: PromptCreateInput): { blocks: Block[]; rawTe
   return { blocks: toBlocks(content, newBlockId), rawTemplate: render(content) };
 }
 
+async function nextPromptSortOrder(workspaceId: string, categoryId: unknown): Promise<number> {
+  const last = await PromptTemplate.findOne({ workspaceId, categoryId, deletedAt: null })
+    .sort({ sortOrder: -1 })
+    .select('sortOrder')
+    .lean();
+  return (last?.sortOrder ?? 0) + 100;
+}
+
 export async function createPrompt(
   ctx: TenantContext,
   input: PromptCreateInput,
@@ -67,10 +76,12 @@ export async function createPrompt(
   await connectDB();
   const category = await findCategoryForMember(ctx, input.categoryId);
   const { blocks, rawTemplate } = canonicalFromCreate(input);
+  const sortOrder = await nextPromptSortOrder(ctx.workspaceId, category._id);
 
   const prompt = await PromptTemplate.create({
     workspaceId: ctx.workspaceId,
     categoryId: category._id,
+    sortOrder,
     title: input.title,
     description: input.description ?? '',
     tags: input.tags ?? [],
@@ -115,6 +126,7 @@ const SORT_FIELDS = {
   createdAt: 'createdAt',
   title: 'title',
   copyCount: 'copyCount',
+  manual: 'sortOrder',
 } as const;
 
 type SortField = keyof typeof SORT_FIELDS;
@@ -124,24 +136,25 @@ function escapeRegex(value: string): string {
 }
 
 function sortValue(prompt: PromptDoc, field: SortField): string {
-  const value = prompt[field];
+  const value = prompt[SORT_FIELDS[field] as keyof PromptDoc];
   if (value instanceof Date) return value.toISOString();
   return String(value ?? '');
 }
 
 function cursorFilter(field: SortField, value: string, id: string, order: 'asc' | 'desc') {
   const operator = order === 'asc' ? '$gt' : '$lt';
+  const mongoField = SORT_FIELDS[field];
   const typedValue: unknown =
     field === 'updatedAt' || field === 'createdAt'
       ? new Date(value)
-      : field === 'copyCount'
+      : field === 'copyCount' || field === 'manual'
         ? Number(value)
         : value;
 
   return {
     $or: [
-      { [field]: { [operator]: typedValue } },
-      { [field]: typedValue, _id: { [operator]: id } },
+      { [mongoField]: { [operator]: typedValue } },
+      { [mongoField]: typedValue, _id: { [operator]: id } },
     ],
   };
 }
@@ -224,6 +237,10 @@ export async function patchPrompt(
     const category = await findCategoryForMember(ctx, input.categoryId);
     nextCategoryId = category._id.toString();
     updates.categoryId = category._id;
+    if (nextCategoryId !== prompt.categoryId.toString()) {
+      // 跨分类移动后追加到目标分类末尾（手动排序）
+      updates.sortOrder = await nextPromptSortOrder(ctx.workspaceId, category._id);
+    }
   }
 
   if (input.blocks !== undefined) {
@@ -324,9 +341,11 @@ export async function duplicatePrompt(
   const fallbackTitle = `${source.title} 副本`;
   const title = input.title ?? Array.from(fallbackTitle).slice(0, LIMITS.title).join('');
 
+  const sortOrder = await nextPromptSortOrder(ctx.workspaceId, category._id);
   const prompt = await PromptTemplate.create({
     workspaceId: ctx.workspaceId,
     categoryId: category._id,
+    sortOrder,
     title,
     description: input.description ?? source.description ?? '',
     tags: input.tags ?? source.tags ?? [],
@@ -371,4 +390,55 @@ export async function promptContext(promptId: string): Promise<TenantContext> {
     .lean();
   if (!prompt) throw new ApiError(404, 'NOT_FOUND');
   return requireMembership(prompt.workspaceId.toString());
+}
+
+/**
+ * POST /api/v1/prompts/reorder（editor+）：
+ * 同一分类内全部未删除模板的批量手动排序；`orderedIds` 必须恰好覆盖该分类全部模板。
+ * 只写 sortOrder（不改 rev/updatedAt，避免影响「最近更新」排序与乐观锁）。
+ */
+export async function reorderPrompts(
+  ctx: TenantContext,
+  input: PromptReorderInput,
+): Promise<{ items: Array<{ id: string; sortOrder: number }> }> {
+  await connectDB();
+  const category = await findCategoryForMember(ctx, input.categoryId);
+
+  const unique = new Set(input.orderedIds);
+  if (unique.size !== input.orderedIds.length) {
+    throw new ApiError(400, 'VALIDATION_FAILED', '排序列表包含重复模板', {
+      fields: { orderedIds: '排序列表包含重复模板' },
+    });
+  }
+
+  const siblings = await PromptTemplate.find({
+    workspaceId: ctx.workspaceId,
+    categoryId: category._id,
+    deletedAt: null,
+  })
+    .select('_id')
+    .lean();
+
+  if (
+    siblings.length !== input.orderedIds.length ||
+    !siblings.every((item) => unique.has(item._id.toString()))
+  ) {
+    throw new ApiError(400, 'VALIDATION_FAILED', '排序列表必须包含该分类全部模板', {
+      fields: { orderedIds: '排序列表必须包含该分类全部模板' },
+    });
+  }
+
+  const items = input.orderedIds.map((id, index) => ({ id, sortOrder: (index + 1) * 100 }));
+  await PromptTemplate.bulkWrite(
+    items.map((item) => ({
+      updateOne: {
+        filter: { _id: item.id, workspaceId: ctx.workspaceId, deletedAt: null },
+        update: {
+          $set: { sortOrder: item.sortOrder, updatedBy: ctx.userId },
+        },
+      },
+    })) as unknown as Parameters<typeof PromptTemplate.bulkWrite>[0],
+    { timestamps: false },
+  );
+  return { items };
 }

@@ -8,10 +8,11 @@ import { blockSchema } from './block.schema';
 const { ObjectId } = Schema.Types;
 
 /**
- * PromptVersion 是不可变快照（PLAN §4.3.6 / §4.5）。
+ * PromptVersion 快照（PLAN §4.3.6 / §4.5）。
  *
- * 模型层不提供 update/delete 路径；字段全部 `immutable: true`，
- * 只有 `PromptVersion.create()` 一条写入路径。MVP 的 source 只有 `copy`。
+ * M3 起内容字段按快照写入；2026-12-22 起允许 owner/editor 就地编辑快照
+ * （PATCH /versions/:versionId，不触碰模板/latest，不新增版本）。
+ * 归属、版本号、来源与创建信息保持不可变；删除仍是软删除。
  */
 export interface IPromptVersion {
   workspaceId: typeof ObjectId;
@@ -25,7 +26,11 @@ export interface IPromptVersion {
   source: 'copy';
   createdBy: typeof ObjectId;
   createdAt: Date;
-  /** 软删除标记（PLAN §4.5）；内容字段仍不可变。 */
+  /** 快照内容乐观锁版本号，从 1 开始；仅在编辑快照时 +1。 */
+  rev: number;
+  /** 最近一次编辑快照时间；null 表示原始快照。 */
+  updatedAt: Date | null;
+  /** 软删除标记（PLAN §4.5）。 */
   deletedAt: Date | null;
 }
 
@@ -34,14 +39,16 @@ const promptVersionSchema = new Schema<IPromptVersion>(
     workspaceId: { type: ObjectId, ref: 'Workspace', required: true, immutable: true },
     templateId: { type: ObjectId, ref: 'PromptTemplate', required: true, immutable: true },
     versionNo: { type: Number, required: true, immutable: true },
-    blocks: { type: [blockSchema], required: true, immutable: true },
+    blocks: { type: [blockSchema], required: true },
     values: { type: Map, of: String, default: {} },
-    compiledText: { type: String, required: true, maxlength: 65536, immutable: true },
-    contentHash: { type: String, required: true, immutable: true },
-    charCount: { type: Number, required: true, immutable: true },
+    compiledText: { type: String, required: true, maxlength: 65536 },
+    contentHash: { type: String, required: true },
+    charCount: { type: Number, required: true },
     source: { type: String, enum: ['copy'], default: 'copy', immutable: true },
     createdBy: { type: ObjectId, ref: 'User', required: true, immutable: true },
     createdAt: { type: Date, default: Date.now, immutable: true },
+    rev: { type: Number, default: 1 },
+    updatedAt: { type: Date, default: null },
     deletedAt: { type: Date, default: null },
   },
   {
