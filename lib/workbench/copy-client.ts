@@ -129,6 +129,18 @@ export async function duplicatePromptRemote(
   return payload.prompt;
 }
 
+export async function patchVersionRemote(
+  promptId: string,
+  versionId: string,
+  body: { rev: number; blocks: unknown; values: Record<string, string> },
+): Promise<VersionDetail> {
+  const payload = await apiFetch<{ version: VersionDetail }>(
+    `/api/v1/prompts/${encodeURIComponent(promptId)}/versions/${encodeURIComponent(versionId)}`,
+    { method: 'PATCH', body: JSON.stringify(body) },
+  );
+  return payload.version;
+}
+
 export async function fetchVersionDetailRemote(
   promptId: string,
   versionId: string,

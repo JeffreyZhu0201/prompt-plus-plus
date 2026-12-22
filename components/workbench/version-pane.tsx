@@ -21,6 +21,11 @@ const VersionDeleteDialog = dynamic(
   { ssr: false },
 );
 
+const VersionHoverLayer = dynamic(
+  () => import('@/components/workbench/version-hover-preview').then((mod) => mod.VersionHoverLayer),
+  { ssr: false, loading: () => null },
+);
+
 type VersionPaneProps = {
   promptId: string | null;
   canEdit?: boolean;
@@ -60,7 +65,6 @@ export function VersionPane({
   const [highlightId, setHighlightId] = useState<string | null>(null);
   const [pendingDelete, setPendingDelete] = useState<VersionSummary | null>(null);
   const [deleting, setDeleting] = useState(false);
-
   useEffect(() => {
     if (!highlightVersion || highlightVersion.promptId !== promptId) return;
     setHighlightId(highlightVersion.versionId);
@@ -113,7 +117,18 @@ export function VersionPane({
       id="version-pane"
     >
       <div className="column-header">
-        <span className="column-header__title">版本</span>
+        <span className="version-title-wrap">
+          <span
+            className="column-header__title version-title"
+            tabIndex={0}
+            aria-describedby="version-header-hint"
+          >
+            版本
+          </span>
+          <span role="tooltip" id="version-header-hint" className="version-header-tooltip">
+            复制后会在这里留下第一条快照。
+          </span>
+        </span>
         <span className="column-header__spacer" />
         {prompt ? <span className="column-header__meta">{prompt.copyCount} 次复制</span> : null}
         <button
@@ -177,9 +192,7 @@ export function VersionPane({
                 message={apiErrorMessage(versionsQuery.error)}
                 onRetry={() => void versionsQuery.refetch()}
               />
-            ) : versions.length === 0 ? (
-              <p className="version-empty">复制后会在这里留下第一条快照。</p>
-            ) : (
+            ) : versions.length === 0 ? null : (
               <ul className="list version-list" aria-label="版本快照">
                 {versions.map((version) => {
                   const selected = previewVersionId === version.id;
@@ -196,6 +209,7 @@ export function VersionPane({
                         )}
                         aria-label={`查看 V${version.versionNo} 快照`}
                         aria-current={selected ? 'true' : undefined}
+                        data-version-id={version.id}
                         onClick={() => handlePreview(version)}
                       >
                         <span className="version-row__head">
@@ -248,6 +262,8 @@ export function VersionPane({
           </>
         ) : null}
       </div>
+
+      {promptId ? <VersionHoverLayer promptId={promptId} versions={versions} /> : null}
 
       {pendingDelete ? (
         <VersionDeleteDialog
