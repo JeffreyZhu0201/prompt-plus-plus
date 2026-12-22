@@ -19,18 +19,20 @@ export type WorkbenchUrlState = {
 export type WorkbenchQueryPatch = Partial<WorkbenchUrlState>;
 
 const OBJECT_ID_PATTERN = /^[0-9a-fA-F]{24}$/;
-const SORTS: readonly PromptSort[] = ['updatedAt', 'copyCount', 'title'];
+const SORTS: readonly PromptSort[] = ['updatedAt', 'copyCount', 'title', 'manual'];
 
 export const SORT_OPTIONS: ReadonlyArray<{ value: PromptSort; label: string }> = [
   { value: 'updatedAt', label: '最近更新' },
   { value: 'copyCount', label: '最近复制' },
   { value: 'title', label: '标题 A→Z' },
+  { value: 'manual', label: '手动排序' },
 ];
 
 export const SORT_ORDER: Record<PromptSort, 'asc' | 'desc'> = {
   updatedAt: 'desc',
   copyCount: 'desc',
   title: 'asc',
+  manual: 'asc',
 };
 
 export const DEFAULT_URL_STATE: WorkbenchUrlState = {

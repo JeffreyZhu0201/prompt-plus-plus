@@ -10,7 +10,15 @@ import {
   Pencil,
   Trash2,
 } from 'lucide-react';
-import { Fragment, useMemo, useRef, type KeyboardEvent, type ReactNode } from 'react';
+import {
+  Fragment,
+  useMemo,
+  useRef,
+  useState,
+  type DragEvent,
+  type KeyboardEvent,
+  type ReactNode,
+} from 'react';
 
 import {
   ContextContent,
@@ -25,7 +33,8 @@ import {
   DropdownTrigger,
 } from '@/components/ui/menu';
 import { cn } from '@/lib/utils/cn';
-import { visibleNodes } from '@/lib/workbench/category-tree';
+import { siblingGroup, visibleNodes } from '@/lib/workbench/category-tree';
+import type { DropPosition } from '@/lib/workbench/reorder';
 import type { CategoryNode } from '@/lib/workbench/types';
 
 export type CategoryAction =
@@ -44,6 +53,8 @@ type CategoryTreeProps = {
   onToggle: (id: string) => void;
   onSelect: (id: string) => void;
   onAction: (action: CategoryAction) => void;
+  /** 同父级兄弟拖拽重排（乐观更新由父级完成）。 */
+  onReorder?: (parentId: string | null, orderedIds: string[]) => void;
 };
 
 type ActionConfig = {
@@ -158,8 +169,14 @@ export function CategoryTree({
   onToggle,
   onSelect,
   onAction,
+  onReorder,
 }: CategoryTreeProps) {
   const rowRefs = useRef(new Map<string, HTMLDivElement>());
+  const [dragId, setDragId] = useState<string | null>(null);
+  const [dropTarget, setDropTarget] = useState<{
+    targetId: string;
+    position: DropPosition;
+  } | null>(null);
   const visible = useMemo(() => visibleNodes(tree, collapsed), [tree, collapsed]);
   const tabStopId =
     selectedId && visible.some((node) => node.id === selectedId)
@@ -178,6 +195,12 @@ export function CategoryTree({
   function handleKeyDown(event: KeyboardEvent<HTMLDivElement>, node: CategoryNode) {
     // 行内的折叠按钮/操作菜单按钮自行处理键盘事件
     if ((event.target as HTMLElement).closest('button')) return;
+    if (event.altKey && (event.key === 'ArrowUp' || event.key === 'ArrowDown')) {
+      event.preventDefault();
+      event.stopPropagation();
+      if (canEdit) onAction({ type: event.key === 'ArrowUp' ? 'move-up' : 'move-down', node });
+      return;
+    }
     if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
       event.preventDefault();
       event.stopPropagation();
@@ -206,6 +229,61 @@ export function CategoryTree({
     }
   }
 
+  function resetDrag() {
+    setDragId(null);
+    setDropTarget(null);
+  }
+
+  function handleDragStart(event: DragEvent<HTMLDivElement>, node: CategoryNode) {
+    if (!canEdit || !onReorder) return;
+    event.stopPropagation();
+    setDragId(node.id);
+    setDropTarget(null);
+    if (event.dataTransfer) {
+      event.dataTransfer.effectAllowed = 'move';
+      event.dataTransfer.setData('text/plain', node.id);
+    }
+  }
+
+  function handleDragOver(event: DragEvent<HTMLDivElement>, node: CategoryNode) {
+    if (!canEdit || !onReorder || !dragId || dragId === node.id) return;
+    const dragged = siblingGroup(tree, dragId);
+    const target = siblingGroup(tree, node.id);
+    // 仅允许同父级兄弟之间拖动；跨父级仍走「移动到…」
+    if (!dragged || !target || dragged.parentId !== target.parentId) return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (event.dataTransfer) event.dataTransfer.dropEffect = 'move';
+    const rect = event.currentTarget.getBoundingClientRect();
+    const position: DropPosition =
+      rect.height > 0 && event.clientY < rect.top + rect.height / 2 ? 'before' : 'after';
+    if (dropTarget?.targetId !== node.id || dropTarget.position !== position) {
+      setDropTarget({ targetId: node.id, position });
+    }
+  }
+
+  async function handleDrop(event: DragEvent<HTMLDivElement>, node: CategoryNode) {
+    if (!canEdit || !onReorder || !dragId) return;
+    const dragged = siblingGroup(tree, dragId);
+    const target = siblingGroup(tree, node.id);
+    if (!dragged || !target || dragged.parentId !== target.parentId) {
+      resetDrag();
+      return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+    const position = dropTarget?.targetId === node.id ? dropTarget.position : 'after';
+    const { computeDropOrder } = await import('@/lib/workbench/reorder');
+    const order = computeDropOrder(
+      target.siblings.map((item) => item.id),
+      dragId,
+      node.id,
+      position,
+    );
+    resetDrag();
+    if (order) onReorder(target.parentId, order);
+  }
+
   function renderNode(node: CategoryNode, siblings: CategoryNode[]) {
     const hasChildren = node.children.length > 0;
     const isCollapsed = Boolean(collapsed[node.id]);
@@ -227,6 +305,13 @@ export function CategoryTree({
         aria-level={node.depth + 1}
         tabIndex={node.id === tabStopId ? 0 : -1}
         data-category-id={node.id}
+        data-dragging={dragId === node.id ? 'true' : undefined}
+        data-drop={dropTarget?.targetId === node.id ? dropTarget.position : undefined}
+        draggable={canEdit && Boolean(onReorder)}
+        onDragStart={(event) => handleDragStart(event, node)}
+        onDragOver={(event) => handleDragOver(event, node)}
+        onDrop={(event) => handleDrop(event, node)}
+        onDragEnd={resetDrag}
         onClick={(event) => {
           if ((event.target as HTMLElement).closest('button')) return;
           onSelect(node.id);

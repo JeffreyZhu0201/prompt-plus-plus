@@ -1,17 +1,17 @@
 'use client';
 
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Plus } from 'lucide-react';
 import dynamic from 'next/dynamic';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 
 import { CategoryTree, type CategoryAction } from '@/components/workbench/category-tree';
 import { EmptyState, ErrorPanel, InlineError, SkeletonRows } from '@/components/ui/feedback';
 import { Tip } from '@/components/ui/tooltip';
 import { pushToast } from '@/components/ui/toast';
-import { apiErrorMessage, apiFetch } from '@/lib/api/client';
-import { categoriesQueryOptions, invalidateCategories } from '@/lib/query/client';
-import { neighborSibling, reorderPlan } from '@/lib/workbench/category-tree';
+import { apiErrorMessage } from '@/lib/api/client';
+import { categoriesQueryOptions } from '@/lib/query/client';
+import { siblingGroup } from '@/lib/workbench/category-tree';
 import type { CategoryNode } from '@/lib/workbench/types';
 import { useWorkbenchStore } from '@/stores/workbench-store';
 
@@ -61,37 +61,33 @@ export function CategoryRail({
   const toggleCollapsed = useWorkbenchStore((state) => state.toggleCollapsed);
   const [dialog, setDialog] = useState<DialogState | null>(null);
 
-  const reorderMutation = useMutation({
-    mutationFn: async ({
-      siblings,
-      index,
-      direction,
-    }: {
-      siblings: CategoryNode[];
-      index: number;
-      direction: 'up' | 'down';
-    }) => {
-      const plan = reorderPlan(siblings, index, direction);
-      for (const item of plan) {
-        await apiFetch<{ category: CategoryNode }>(`/api/v1/categories/${item.id}`, {
-          method: 'PATCH',
-          body: JSON.stringify({ sortOrder: item.sortOrder }),
-        });
-      }
-    },
-    onSuccess: () => invalidateCategories(queryClient, workspaceId),
-    onError: (error) => {
-      pushToast(apiErrorMessage(error), 'error');
-      void invalidateCategories(queryClient, workspaceId);
-    },
-  });
+  const reorderInFlightRef = useRef(false);
 
-  function handleAction(action: CategoryAction) {
+  function reorderSiblings(parentId: string | null, orderedIds: string[]) {
+    if (reorderInFlightRef.current) return;
+    reorderInFlightRef.current = true;
+    void import('@/lib/workbench/reorder-client')
+      .then(({ reorderCategoriesWithFeedback }) =>
+        reorderCategoriesWithFeedback({ queryClient, workspaceId, parentId, orderedIds }),
+      )
+      .finally(() => {
+        reorderInFlightRef.current = false;
+      });
+  }
+
+  async function handleAction(action: CategoryAction) {
     if (action.type === 'move-up' || action.type === 'move-down') {
       const direction = action.type === 'move-up' ? 'up' : 'down';
-      const info = neighborSibling(tree, action.node.id, direction);
-      if (!info || reorderMutation.isPending) return;
-      reorderMutation.mutate({ siblings: info.siblings, index: info.index, direction });
+      const group = siblingGroup(tree, action.node.id);
+      if (!group || reorderInFlightRef.current) return;
+      const { computeMoveOrder } = await import('@/lib/workbench/reorder');
+      const order = computeMoveOrder(
+        group.siblings.map((item) => item.id),
+        action.node.id,
+        direction,
+      );
+      if (!order) return;
+      reorderSiblings(group.parentId, order);
       return;
     }
     if (action.type === 'create-child') {
@@ -167,6 +163,7 @@ export function CategoryRail({
             onToggle={toggleCollapsed}
             onSelect={onSelect}
             onAction={handleAction}
+            onReorder={reorderSiblings}
           />
         )}
 

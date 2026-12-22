@@ -5,7 +5,7 @@
 
 export type Role = 'owner' | 'editor' | 'viewer';
 
-export type PromptSort = 'updatedAt' | 'copyCount' | 'title';
+export type PromptSort = 'updatedAt' | 'copyCount' | 'title' | 'manual';
 export type PromptScope = 'children' | 'self';
 
 export type CategoryNode = {
@@ -26,6 +26,7 @@ export type PromptSummary = {
   description: string;
   tags: string[];
   status: string;
+  sortOrder?: number;
   rev: number;
   lastVersionNo: number;
   copyCount: number;
@@ -69,7 +70,10 @@ export type VersionSummary = {
   charCount: number;
   /** 该快照被存档命中的次数（含去重命中）。 */
   useCount?: number;
+  /** 快照内容乐观锁版本号（编辑快照 PATCH 使用）。 */
+  rev?: number;
   createdAt: string | null;
+  updatedAt?: string | null;
   createdBy: string | null;
 };
 

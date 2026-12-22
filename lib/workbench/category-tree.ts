@@ -129,6 +129,21 @@ export function validMoveTargets(tree: CategoryNode[], node: CategoryNode): Move
   return targets;
 }
 
+/** 找到某节点所在兄弟组（含父级 id 与当前下标）。 */
+export function siblingGroup(
+  tree: CategoryNode[],
+  nodeId: string,
+): { siblings: CategoryNode[]; index: number; parentId: string | null } | null {
+  const found = flattenTree(tree).find((item) => item.node.id === nodeId);
+  if (!found) return null;
+  const siblings = found.parent ? found.parent.children : tree;
+  return {
+    siblings,
+    index: siblings.findIndex((item) => item.id === nodeId),
+    parentId: found.parent?.id ?? null,
+  };
+}
+
 /** 上移/下移时返回换位后的目标（无相邻节点时为 null）。 */
 export function neighborSibling(
   tree: CategoryNode[],

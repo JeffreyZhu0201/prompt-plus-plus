@@ -1,11 +1,11 @@
 'use client';
 
-import { useInfiniteQuery } from '@tanstack/react-query';
+import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowUpDown, Plus, Search, X } from 'lucide-react';
 import dynamic from 'next/dynamic';
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent } from 'react';
 
-import { TemplateRow } from '@/components/workbench/template-row';
+import { TemplateRow, type TemplateRowDrag } from '@/components/workbench/template-row';
 import { EmptyState, ErrorPanel, InlineError, SkeletonRows } from '@/components/ui/feedback';
 import {
   DropdownContent,
@@ -20,6 +20,7 @@ import { apiErrorMessage, type PromptListParams } from '@/lib/api/client';
 import { promptsInfiniteQueryOptions } from '@/lib/query/client';
 import { cn } from '@/lib/utils/cn';
 import { categoryIndex } from '@/lib/workbench/category-tree';
+import type { DropPosition } from '@/lib/workbench/reorder';
 import type { PromptSort, PromptSummary, CategoryNode, PromptScope } from '@/lib/workbench/types';
 import { SORT_OPTIONS, type WorkbenchQueryPatch } from '@/lib/workbench/url-state';
 import { useWorkbenchStore } from '@/stores/workbench-store';
@@ -61,6 +62,7 @@ export function TemplateList({
   onQueryChange,
   onSelectPrompt,
 }: TemplateListProps) {
+  const queryClient = useQueryClient();
   const openPromptDialog = useWorkbenchStore((state) => state.openPromptDialog);
   const searchFocusNonce = useWorkbenchStore((state) => state.searchFocusNonce);
   const searchCloseNonce = useWorkbenchStore((state) => state.searchCloseNonce);
@@ -71,6 +73,12 @@ export function TemplateList({
   const inputRef = useRef<HTMLInputElement>(null);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const rowRefs = useRef(new Map<string, HTMLDivElement>());
+  const [dragId, setDragId] = useState<string | null>(null);
+  const [dropTarget, setDropTarget] = useState<{
+    targetId: string;
+    position: DropPosition;
+  } | null>(null);
+  const actionInFlightRef = useRef(false);
 
   const params: PromptListParams = {
     workspaceId,
@@ -80,6 +88,7 @@ export function TemplateList({
     includeChildren: scope === 'children',
   };
   const query = useInfiniteQuery(promptsInfiniteQueryOptions(params));
+  const listKey = promptsInfiniteQueryOptions(params).queryKey;
 
   // URL → 输入框同步（返回/前进、清除搜索、分类切换等）
   useEffect(() => {
@@ -163,6 +172,17 @@ export function TemplateList({
 
   const sortLabel = SORT_OPTIONS.find((option) => option.value === sort)?.label ?? '最近更新';
 
+  async function duplicatePrompt(prompt: PromptSummary) {
+    if (actionInFlightRef.current) return;
+    actionInFlightRef.current = true;
+    try {
+      const { duplicatePromptWithFeedback } = await import('@/lib/workbench/duplicate-client');
+      await duplicatePromptWithFeedback(queryClient, workspaceId, prompt.id, onSelectPrompt);
+    } finally {
+      actionInFlightRef.current = false;
+    }
+  }
+
   function commitQuery(value: string) {
     if (timerRef.current) {
       clearTimeout(timerRef.current);
@@ -216,6 +236,81 @@ export function TemplateList({
     else rowRefs.current.delete(id);
   }
 
+  const hasNextPage = Boolean(query.hasNextPage);
+  /** 拖拽重排仅在「手动排序 + 仅当前分类 + 非搜索 + 已加载全部」时可用。 */
+  const canReorder =
+    canEdit &&
+    sort === 'manual' &&
+    !q &&
+    scope === 'self' &&
+    Boolean(selectedCategoryId) &&
+    !hasNextPage &&
+    !query.isPending;
+
+  function resetDrag() {
+    setDragId(null);
+    setDropTarget(null);
+  }
+
+  async function commitReorder(orderedIds: string[]) {
+    if (!selectedCategoryId || actionInFlightRef.current) return;
+    actionInFlightRef.current = true;
+    try {
+      const { reorderPromptsWithFeedback } = await import('@/lib/workbench/reorder-client');
+      await reorderPromptsWithFeedback({
+        queryClient,
+        workspaceId,
+        categoryId: selectedCategoryId,
+        listKey,
+        orderedIds,
+      });
+    } finally {
+      actionInFlightRef.current = false;
+    }
+  }
+
+  function dragPropsFor(prompt: PromptSummary): TemplateRowDrag {
+    return {
+      enabled: canReorder && items.length > 1,
+      dragging: dragId === prompt.id,
+      dropPosition: dropTarget?.targetId === prompt.id ? dropTarget.position : null,
+      onDragStart: (event: DragEvent<HTMLDivElement>) => {
+        if (!canReorder) return;
+        event.stopPropagation();
+        setDragId(prompt.id);
+        setDropTarget(null);
+        if (event.dataTransfer) {
+          event.dataTransfer.effectAllowed = 'move';
+          event.dataTransfer.setData('text/plain', prompt.id);
+        }
+      },
+      onDragOver: (event: DragEvent<HTMLDivElement>) => {
+        if (!canReorder || !dragId || dragId === prompt.id) return;
+        event.preventDefault();
+        event.stopPropagation();
+        if (event.dataTransfer) event.dataTransfer.dropEffect = 'move';
+        const rect = event.currentTarget.getBoundingClientRect();
+        const position: DropPosition =
+          rect.height > 0 && event.clientY < rect.top + rect.height / 2 ? 'before' : 'after';
+        if (dropTarget?.targetId !== prompt.id || dropTarget.position !== position) {
+          setDropTarget({ targetId: prompt.id, position });
+        }
+      },
+      onDrop: async (event: DragEvent<HTMLDivElement>) => {
+        if (!canReorder || !dragId) return;
+        event.preventDefault();
+        event.stopPropagation();
+        const position = dropTarget?.targetId === prompt.id ? dropTarget.position : 'after';
+        const ids = items.map((item) => item.id);
+        const { computeDropOrder } = await import('@/lib/workbench/reorder');
+        const order = computeDropOrder(ids, dragId, prompt.id, position);
+        resetDrag();
+        if (order) void commitReorder(order);
+      },
+      onDragEnd: resetDrag,
+    };
+  }
+
   function renderRow(prompt: PromptSummary) {
     return (
       <TemplateRow
@@ -227,11 +322,11 @@ export function TemplateList({
         onSelect={onSelectPrompt}
         onKeyDown={handleRowKeyDown}
         registerRef={registerRef}
+        onDuplicate={(target) => void duplicatePrompt(target)}
+        drag={dragPropsFor(prompt)}
       />
     );
   }
-
-  const hasNextPage = Boolean(query.hasNextPage);
   const loadedLabel = items.length > 0 ? `${items.length}${hasNextPage ? '+' : ''}` : '';
 
   return (
