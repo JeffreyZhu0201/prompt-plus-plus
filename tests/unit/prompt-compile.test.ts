@@ -106,9 +106,9 @@ describe('compile（PLAN §6.5 / §5.3）', () => {
     expect(result.charCount).toBe(Array.from(result.compiledText).length);
   });
 
-  it('必填空位无值 → missing（去重）', () => {
+  it('2026-12-22：required 仅为兼容字段，无值不再记入 missing（去重为空），输出空串', () => {
     const result = compile(blocks, { city: '上海' });
-    expect(result.missing).toEqual(['name']);
+    expect(result.missing).toEqual([]);
     expect(result.compiledText).toBe('你好 ，欢迎来到 上海。');
   });
 

@@ -4,7 +4,6 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ActionBar } from '@/components/workbench/action-bar';
-import { BlankChecklist } from '@/components/workbench/blank-checklist';
 import { ConflictBanner } from '@/components/workbench/conflict-banner';
 import { EditorBody } from '@/components/workbench/editor-body';
 import { EditorPane } from '@/components/workbench/editor-pane';
@@ -115,10 +114,7 @@ function jsonResponse(data: unknown, status = 200) {
   });
 }
 
-let clipboardWrite: ReturnType<typeof vi.fn>;
-
 function installClipboard(writeText = vi.fn(async (_text: string) => undefined)) {
-  clipboardWrite = writeText;
   Object.defineProperty(navigator, 'clipboard', {
     configurable: true,
     value: { writeText },
@@ -285,73 +281,16 @@ describe('ModeSwitch / ActionBar / ConflictBanner / BlankChecklist', () => {
     expect(screen.getByText('载入中…')).toBeTruthy();
     expect((screen.getByText('载入中…') as HTMLButtonElement).disabled).toBe(true);
   });
-
-  it('BlankChecklist toggles, lists blanks with missing errors and opens metadata', () => {
-    const onToggle = vi.fn();
-    const onEdit = vi.fn();
-    const items = [
-      {
-        key: 'product',
-        label: '产品名称',
-        input: 'short' as const,
-        required: true,
-        value: '',
-        missing: true,
-        occurrences: 2,
-      },
-      {
-        key: 'note',
-        label: '补充',
-        input: 'long' as const,
-        required: false,
-        value: '已有',
-        missing: false,
-        occurrences: 1,
-      },
-    ];
-    const { rerender } = render(
-      <BlankChecklist
-        open={false}
-        onToggle={onToggle}
-        items={items}
-        warnings={[]}
-        onEdit={onEdit}
-      />,
-    );
-    expect(screen.queryByLabelText('空位列表')).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: /空位清单/ }));
-    expect(onToggle).toHaveBeenCalled();
-    expect(screen.getByText(/2 个空位/)).toBeTruthy();
-
-    rerender(
-      <BlankChecklist
-        open
-        onToggle={onToggle}
-        items={items}
-        warnings={['源码超过 32,768 字符上限']}
-        onEdit={onEdit}
-      />,
-    );
-    expect(screen.getByText('必填未填')).toBeTruthy();
-    expect(screen.getByText('源码超过 32,768 字符上限')).toBeTruthy();
-    expect(screen.getByText(/1 项超限/)).toBeTruthy();
-    expect(screen.getByText(/×2/)).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: '编辑空位 product 元数据' }));
-    expect(onEdit).toHaveBeenCalledWith('product', expect.objectContaining({ top: 0, left: 0 }));
-
-    rerender(<BlankChecklist open onToggle={onToggle} items={[]} warnings={[]} onEdit={onEdit} />);
-    expect(screen.getByText(/源码中还没有空位/)).toBeTruthy();
-  });
 });
 
-describe('FillDocument missing highlight & read-only snapshot rendering', () => {
-  it('marks missing required inputs and clears when filled', () => {
-    render(<FillDocument prompt={detail()} userId="u1" missingKeys={['product']} />);
-    const input = screen.getByLabelText('产品名称 *') as HTMLInputElement;
-    expect(input.getAttribute('aria-invalid')).toBe('true');
-    expect(input.className).toContain('blank--missing');
+describe('FillDocument（无必填）& read-only snapshot rendering', () => {
+  it('renders blanks without required markers and shares values via draft store', () => {
+    render(<FillDocument prompt={detail()} userId="u1" />);
+    const input = screen.getByLabelText('产品名称') as HTMLTextAreaElement;
+    expect(input.getAttribute('aria-required')).toBeNull();
+    expect(screen.queryByText(/必填/)).toBeNull();
+    expect((input as HTMLElement).style.width).not.toBe('');
     fireEvent.change(input, { target: { value: '咖啡' } });
-    expect(input.getAttribute('aria-invalid')).toBeNull();
     expect(input.value).toBe('咖啡');
     expect(
       JSON.parse(window.localStorage.getItem(draftStorageKey('p1', 'u1')) ?? '{}'),
@@ -459,21 +398,13 @@ describe('VersionPane preview/delete interactions', () => {
 });
 
 describe('EditorBody：存档并复制 / 仅复制 / 预览', () => {
-  it('missing required aborts copy and focuses first missing blank', async () => {
+  it('unfilled blanks no longer block copy (required removed): copy-only compiles empty text', async () => {
+    const writeText = installClipboard();
     const fetchMock = vi.fn();
     vi.stubGlobal('fetch', fetchMock);
     renderBody(makeClient(detail()));
-    fireEvent.click(screen.getByRole('button', { name: '存档并复制' }));
-    expect((await screen.findByRole('alert')).textContent).toContain('还有 1 个必填项未填写');
-    expect(clipboardWrite).not.toHaveBeenCalled();
-    expect(fetchMock).not.toHaveBeenCalled();
-    const input = screen.getByLabelText('产品名称 *') as HTMLInputElement;
-    await waitFor(() => expect(document.activeElement).toBe(input));
-    expect(input.getAttribute('aria-invalid')).toBe('true');
-
-    // 仅复制同样受必填校验保护
     fireEvent.click(screen.getByRole('button', { name: '仅复制' }));
-    expect(clipboardWrite).not.toHaveBeenCalled();
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith('请为  写一段介绍。'));
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
@@ -512,7 +443,7 @@ describe('EditorBody：存档并复制 / 仅复制 / 预览', () => {
     const client = makeClient(detail());
     renderBody(client);
 
-    const input = screen.getByLabelText('产品名称 *');
+    const input = screen.getByLabelText('产品名称');
     fireEvent.change(input, { target: { value: '咖啡' } });
     fireEvent.click(screen.getByRole('button', { name: '存档并复制' }));
 
@@ -552,7 +483,7 @@ describe('EditorBody：存档并复制 / 仅复制 / 预览', () => {
     vi.stubGlobal('fetch', fetchMock);
     const client = makeClient(detail());
     renderBody(client);
-    fireEvent.change(screen.getByLabelText('产品名称 *'), { target: { value: '咖啡' } });
+    fireEvent.change(screen.getByLabelText('产品名称'), { target: { value: '咖啡' } });
     fireEvent.click(screen.getByRole('button', { name: '存档并复制' }));
 
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
@@ -571,7 +502,7 @@ describe('EditorBody：存档并复制 / 仅复制 / 预览', () => {
     vi.stubGlobal('fetch', fetchMock);
     const client = makeClient(detail());
     renderBody(client);
-    fireEvent.change(screen.getByLabelText('产品名称 *'), { target: { value: '咖啡' } });
+    fireEvent.change(screen.getByLabelText('产品名称'), { target: { value: '咖啡' } });
     fireEvent.click(screen.getByRole('button', { name: '仅复制' }));
 
     await waitFor(() => expect(writeText).toHaveBeenCalledWith('请为 咖啡 写一段介绍。'));
@@ -592,7 +523,7 @@ describe('EditorBody：存档并复制 / 仅复制 / 预览', () => {
     const fetchMock = vi.fn();
     vi.stubGlobal('fetch', fetchMock);
     renderBody(makeClient(detail()));
-    fireEvent.change(screen.getByLabelText('产品名称 *'), { target: { value: '咖啡' } });
+    fireEvent.change(screen.getByLabelText('产品名称'), { target: { value: '咖啡' } });
     fireEvent.click(screen.getByRole('button', { name: '仅复制' }));
 
     expect(await screen.findByText('手动复制文本')).toBeTruthy();
@@ -621,7 +552,7 @@ describe('EditorBody：存档并复制 / 仅复制 / 预览', () => {
     );
     vi.stubGlobal('fetch', fetchMock);
     renderBody(makeClient(detail()));
-    fireEvent.change(screen.getByLabelText('产品名称 *'), { target: { value: '咖啡' } });
+    fireEvent.change(screen.getByLabelText('产品名称'), { target: { value: '咖啡' } });
 
     fireEvent.keyDown(window, { key: 'Enter', metaKey: true });
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
@@ -733,10 +664,10 @@ describe('outbox auto-sync & offline banner', () => {
   });
 });
 
-describe('EditorBody：编辑模式、自动保存与冲突处理', () => {
-  it('enters edit mode (CodeMirror), edits blank metadata, autosaves PATCH with rev, exits to FILL', async () => {
-    const writeText = installClipboard();
-    const events: string[] = [];
+describe('EditorBody：行内编辑、自动保存与冲突处理（2026-12-22）', () => {
+  it('enters inline edit mode, edits fixed text in place, edits blank settings without required, autosaves PATCH, exits to FILL', async () => {
+    installClipboard();
+    const payloads: Array<{ rev: number; blocks: Array<Record<string, unknown>> }> = [];
     const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
       if (url === '/api/v1/prompts/p1' && init?.method === 'PATCH') {
@@ -744,15 +675,11 @@ describe('EditorBody：编辑模式、自动保存与冲突处理', () => {
           rev: number;
           blocks: Array<Record<string, unknown>>;
         };
-        events.push(`patch:${payload.rev}`);
-        expect(payload.rev).toBe(3);
-        const blank = payload.blocks.find((block) => block.type === 'blank')!;
-        expect(blank.key).toBe('product');
-        expect(blank.label).toBe('商品名');
+        payloads.push(payload);
         return jsonResponse({
           prompt: {
             ...detail(),
-            rev: 4,
+            rev: payload.rev + 1,
             blocks: payload.blocks,
             updatedAt: '2026-12-20T10:30:00.000Z',
           },
@@ -764,48 +691,66 @@ describe('EditorBody：编辑模式、自动保存与冲突处理', () => {
     const client = makeClient(detail());
     renderBody(client);
 
-    // ⌘E 进入编辑态 → 动态加载 CodeMirror 源码编辑器
     fireEvent.keyDown(window, { key: 'e', metaKey: true });
-    await waitFor(() => {
-      expect(screen.getByText(/固定文本可编辑/)).toBeTruthy();
-    });
-    await waitFor(() => {
-      const source = screen.getByTestId('source-editor');
-      expect(source.querySelector('.cm-editor')).toBeTruthy();
-      expect(source.querySelectorAll('.cm-blank-token')).toHaveLength(1);
-    });
-    expect(screen.queryByLabelText('产品名称 *')).toBeNull();
+    const inline = await screen.findByTestId('inline-editor');
+    expect(screen.queryByTestId('source-editor')).toBeNull();
+    expect(screen.queryByText(/必填/)).toBeNull();
 
-    // 展开空位清单 → 打开元数据浮层 → 修改 label
-    fireEvent.click(screen.getByRole('button', { name: /空位清单/ }));
-    expect(screen.getByText(/1 个空位/)).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: '编辑空位 product 元数据' }));
-    const dialog = await screen.findByRole('dialog', { name: '编辑空位 product' });
-    expect(within(dialog).getByText('{{product}}')).toBeTruthy();
-    const labelInput = within(dialog).getByLabelText('名称') as HTMLInputElement;
-    fireEvent.change(labelInput, { target: { value: '商品名' } });
-
-    // 600ms 防抖：改动后未立即 PATCH
-    expect(fetchMock).not.toHaveBeenCalled();
-    expect(screen.getByText('未保存')).toBeTruthy();
-
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1), { timeout: 2500 });
-    expect(events).toEqual(['patch:3']);
+    // 固定文字显示下划实线可编辑指示；点击出现就地 textarea
+    const textTrigger = screen.getByRole('button', { name: /编辑固定文字：请为/ });
+    expect(textTrigger.className).toContain('editor-text-editable');
+    fireEvent.click(textTrigger);
+    const textEditor = screen.getByLabelText('编辑固定文字') as HTMLTextAreaElement;
+    expect(textEditor.tagName).toBe('TEXTAREA');
+    expect(textEditor.value).toBe('请为 ');
+    expect(textEditor.style.width).not.toBe('');
+    expect(textEditor.style.height).not.toBe('');
+    fireEvent.change(textEditor, { target: { value: '请为以下 ' } });
+    // Enter 提交并立即 flush（无需等待 600ms 防抖）
+    fireEvent.keyDown(textEditor, { key: 'Enter' });
+    await waitFor(() => expect(payloads).toHaveLength(1));
+    expect(payloads[0].rev).toBe(3);
+    expect(payloads[0].blocks.find((b) => b.type === 'text')?.text).toBe('请为以下 ');
     await waitFor(() => expect(screen.getByText(/已保存 /)).toBeTruthy());
+    expect(inline.isConnected).toBe(true);
 
-    // 关闭浮层，⌘E 退出编辑态回到填写态，label 已更新
+    // 空位右侧「⋯」打开设置面板：只有名称/提示/输入类型，没有必填
+    fireEvent.click(screen.getByRole('button', { name: '产品名称 空位设置' }));
+    const panel = await screen.findByRole('dialog', { name: '空位 product 设置' });
+    expect(within(panel).queryByText('必填')).toBeNull();
+    expect(within(panel).queryByRole('checkbox')).toBeNull();
+    fireEvent.change(within(panel).getByLabelText('名称'), { target: { value: '商品名' } });
+    fireEvent.change(within(panel).getByLabelText('提示（hint）'), {
+      target: { value: '如 Notion' },
+    });
     fireEvent.keyDown(window, { key: 'Escape' });
     await waitFor(() =>
-      expect(screen.queryByRole('dialog', { name: '编辑空位 product' })).toBeNull(),
+      expect(screen.queryByRole('dialog', { name: '空位 product 设置' })).toBeNull(),
     );
-    fireEvent.keyDown(window, { key: 'e', metaKey: true });
-    await waitFor(() => {
-      expect(screen.getByLabelText('商品名 *')).toBeTruthy();
+
+    // 600ms 防抖：改动后未立即 PATCH，随后自动保存 rev 4
+    expect(payloads).toHaveLength(1);
+    expect(screen.getByText('未保存')).toBeTruthy();
+    await waitFor(() => expect(payloads).toHaveLength(2), { timeout: 2500 });
+    expect(payloads[1].rev).toBe(4);
+    const savedBlank = payloads[1].blocks.find((b) => b.type === 'blank') as Record<
+      string,
+      unknown
+    >;
+    expect(savedBlank).toMatchObject({
+      key: 'product',
+      label: '商品名',
+      hint: '如 Notion',
+      required: false,
     });
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(payloads[1].blocks.find((b) => b.type === 'text')?.text).toBe('请为以下 ');
+
+    // ⌘E 退出编辑模式 → 填写态显示新 label 与提示
+    fireEvent.keyDown(window, { key: 'e', metaKey: true });
+    await waitFor(() => expect(screen.getByLabelText('商品名')).toBeTruthy());
+    expect(screen.getByLabelText('商品名').getAttribute('title')).toBe('如 Notion');
     const cached = client.getQueryData<PromptDetail>(promptQueryOptions('p1').queryKey);
-    expect(cached).toMatchObject({ rev: 4 });
-    expect(writeText).not.toHaveBeenCalled();
+    expect(cached?.rev).toBe(5);
   });
 
   it('toggle edit mode off with dirty changes flushes PATCH before returning to FILL', async () => {
@@ -821,22 +766,21 @@ describe('EditorBody：编辑模式、自动保存与冲突处理', () => {
     vi.stubGlobal('fetch', fetchMock);
     renderBody(makeClient(detail()));
     fireEvent.keyDown(window, { key: 'e', metaKey: true });
-    await waitFor(() => expect(screen.getByTestId('source-editor')).toBeTruthy());
-    fireEvent.click(screen.getByRole('button', { name: /空位清单/ }));
-    fireEvent.click(screen.getByRole('button', { name: '编辑空位 product 元数据' }));
-    const dialog = await screen.findByRole('dialog', { name: '编辑空位 product' });
-    fireEvent.change(within(dialog).getByLabelText('提示（hint）'), {
+    await screen.findByTestId('inline-editor');
+    fireEvent.click(screen.getByRole('button', { name: '产品名称 空位设置' }));
+    const panel = await screen.findByRole('dialog', { name: '空位 product 设置' });
+    fireEvent.change(within(panel).getByLabelText('提示（hint）'), {
       target: { value: '如 Notion' },
     });
     fireEvent.keyDown(window, { key: 'Escape' });
     // 立即关闭编辑模式：先 flush 保存再回填写态
     fireEvent.keyDown(window, { key: 'e', metaKey: true });
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
-    await waitFor(() => expect(screen.getByLabelText('产品名称 *')).toBeTruthy());
-    expect(screen.getByLabelText('产品名称 *').getAttribute('title')).toBe('如 Notion');
+    await waitFor(() => expect(screen.getByLabelText('产品名称')).toBeTruthy());
+    expect(screen.getByLabelText('产品名称').getAttribute('title')).toBe('如 Notion');
   });
 
-  it('PATCH 409 → conflict banner; 载入最新 reloads rev and clears banner', async () => {
+  it('PATCH 409 → conflict banner; 载入最新 reloads rev and inline content without banner', async () => {
     let patchCount = 0;
     const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
@@ -874,11 +818,10 @@ describe('EditorBody：编辑模式、自动保存与冲突处理', () => {
     const client = makeClient(detail());
     renderBody(client);
     fireEvent.keyDown(window, { key: 'e', metaKey: true });
-    await waitFor(() => expect(screen.getByTestId('source-editor')).toBeTruthy());
-    fireEvent.click(screen.getByRole('button', { name: /空位清单/ }));
-    fireEvent.click(screen.getByRole('button', { name: '编辑空位 product 元数据' }));
-    const dialog = await screen.findByRole('dialog', { name: '编辑空位 product' });
-    fireEvent.change(within(dialog).getByLabelText('名称'), { target: { value: '冲突名' } });
+    await screen.findByTestId('inline-editor');
+    fireEvent.click(screen.getByRole('button', { name: /编辑固定文字：请为/ }));
+    const textEditor = screen.getByLabelText('编辑固定文字');
+    fireEvent.change(textEditor, { target: { value: '冲突文字' } });
     fireEvent.keyDown(window, { key: 's', metaKey: true });
 
     await waitFor(() => expect(patchCount).toBe(1));
@@ -895,9 +838,9 @@ describe('EditorBody：编辑模式、自动保存与冲突处理', () => {
     expect(cached?.rev).toBe(7);
     // 本地草稿已重置为服务端最新正文
     await waitFor(() => {
-      const source = screen.getByTestId('source-editor');
-      expect(source.querySelector('.cm-content')?.textContent).toContain('最新');
-      expect(source.querySelector('.cm-content')?.textContent).toContain('模板');
+      const content = screen.getByTestId('inline-editor').textContent ?? '';
+      expect(content).toContain('最新');
+      expect(content).toContain('模板');
     });
   });
 
@@ -924,7 +867,7 @@ describe('EditorBody：编辑模式、自动保存与冲突处理', () => {
     vi.stubGlobal('fetch', fetchMock);
     const onDuplicated = vi.fn();
     renderBody(makeClient(detail()), { onPromptDuplicated: onDuplicated });
-    fireEvent.change(screen.getByLabelText('产品名称 *'), { target: { value: '咖啡' } });
+    fireEvent.change(screen.getByLabelText('产品名称'), { target: { value: '咖啡' } });
     fireEvent.click(screen.getByRole('button', { name: '存档并复制' }));
     expect(await screen.findByText('版本冲突')).toBeTruthy();
     fireEvent.click(screen.getByText('另存为副本（保留本地）'));
@@ -957,7 +900,7 @@ describe('EditorBody：编辑模式、自动保存与冲突处理', () => {
     vi.stubGlobal('fetch', fetchMock);
     const client = makeClient(detail());
     renderBody(client);
-    fireEvent.change(screen.getByLabelText('产品名称 *'), { target: { value: '咖啡' } });
+    fireEvent.change(screen.getByLabelText('产品名称'), { target: { value: '咖啡' } });
     fireEvent.click(screen.getByRole('button', { name: '存档并复制' }));
 
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
@@ -1006,7 +949,7 @@ describe('EditorPane wrapper (首屏填写态 + 动态编辑器 chunk)', () => {
     );
     // 首屏静态填写态立即可见
     expect(screen.getByText('商品文案')).toBeTruthy();
-    expect(screen.getByLabelText('产品名称 *')).toBeTruthy();
+    expect(screen.getByLabelText('产品名称')).toBeTruthy();
     // 动态 chunk 加载后出现操作条，且列头编辑开关同步为可用
     await waitFor(() => {
       expect(screen.getByRole('button', { name: '存档并复制' })).toBeTruthy();

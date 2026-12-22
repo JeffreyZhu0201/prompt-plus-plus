@@ -1,17 +1,13 @@
 import { describe, expect, it } from 'vitest';
 
-import { parse, render, normalize } from '@/lib/prompt/blocks';
-import { contentHash, normalizeForHash, sha256Hex } from '@/lib/prompt/hash';
-import { findBlankTokens, tokenAt } from '@/lib/prompt/tokens';
 import { LIMITS } from '@/lib/limits';
+import { contentHash, normalizeForHash, sha256Hex } from '@/lib/prompt/hash';
 import {
-  deriveDraftBlocks,
-  metaFromBlocks,
+  cloneDraftBlocks,
+  sanitizeBlocksForSave,
   templateLimitMessages,
-  toBlocksReusing,
 } from '@/components/workbench/use-prompt-editor';
 import type { PromptBlock } from '@/lib/workbench/types';
-import type { Block } from '@/lib/prompt/types';
 
 describe('content hash (PLAN §3.5.3)', () => {
   it('matches SHA-256 vectors and normalizes CRLF/trim only', () => {
@@ -33,76 +29,78 @@ describe('content hash (PLAN §3.5.3)', () => {
   });
 });
 
-describe('findBlankTokens / tokenAt (PLAN §3.4.4 / §6.5)', () => {
-  it('finds tokens and their offsets', () => {
-    const text = '请为 {{product}} 写 {{style}}。';
-    const tokens = findBlankTokens(text);
-    expect(tokens.map((token) => token.key)).toEqual(['product', 'style']);
-    expect(text.slice(tokens[0].from, tokens[0].to)).toBe('{{product}}');
-    expect(tokenAt(tokens, tokens[1].from + 1)?.key).toBe('style');
-    expect(tokenAt(tokens, 0)).toBeNull();
+describe('行内编辑 blocks 规范化（2026-12-22 优化）', () => {
+  it('cloneDraftBlocks 深拷贝并补齐缺失 id', () => {
+    const blocks: PromptBlock[] = [
+      { type: 'text', text: '你好 ' },
+      {
+        type: 'blank',
+        key: 'name',
+        label: '名称',
+        input: 'select',
+        options: ['甲', '乙'],
+        required: true,
+      },
+    ];
+    const cloned = cloneDraftBlocks(blocks);
+    expect(cloned).not.toBe(blocks);
+    expect(cloned.every((block) => typeof block.id === 'string' && block.id.length > 0)).toBe(true);
+    const clonedBlank = cloned[1] as Extract<PromptBlock, { type: 'blank' }>;
+    expect(clonedBlank.options).not.toBe(
+      (blocks[1] as Extract<PromptBlock, { type: 'blank' }>).options,
+    );
   });
 
-  it('skips escaped literal braces and invalid keys', () => {
-    expect(findBlankTokens('\\{{not}} and {{ok}}')).toEqual([{ from: 13, to: 19, key: 'ok' }]);
-    expect(findBlankTokens('\\\\{{ok}}').map((token) => token.key)).toEqual(['ok']);
-    expect(findBlankTokens('{{1bad}} {{a}} {{unterminated')).toEqual([]);
-    expect(findBlankTokens('{{key_1-ab}}').map((token) => token.key)).toEqual(['key_1-ab']);
-  });
-});
-
-describe('draft blocks derivation & metadata', () => {
-  it('keeps stable ids when content is edited', () => {
+  it('sanitizeBlocksForSave 丢弃空文本、合并相邻文本并移除 required 语义', () => {
     const blocks: PromptBlock[] = [
       { id: 't1', type: 'text', text: '请为 ' },
-      { id: 'b1', type: 'blank', key: 'product', label: '产品', input: 'short', required: true },
-      { id: 't2', type: 'text', text: ' 写介绍' },
+      { id: 't2', type: 'text', text: '' },
+      { id: 't3', type: 'text', text: '产品 ' },
+      { id: 'b1', type: 'blank', key: 'product', label: '', input: 'short', required: true },
+      {
+        id: 'b2',
+        type: 'blank',
+        key: 'style',
+        label: '风格',
+        input: 'long',
+        maxLength: 4000,
+        required: true,
+      },
+      {
+        id: 'b3',
+        type: 'blank',
+        key: 'tone',
+        label: '语气',
+        input: 'select',
+        options: ['克制', '活泼'],
+        required: true,
+      },
     ];
-    const meta = metaFromBlocks(blocks);
-    const derived = deriveDraftBlocks('请为 {{product}} 写介绍', meta, blocks);
-    expect(derived.map((block) => block.id)).toEqual(['t1', 'b1', 't2']);
-
-    const appended = deriveDraftBlocks('请为 {{product}} 写介绍 {{tone}}', meta, derived);
-    expect(appended[0].id).toBe('t1');
-    expect(appended[1].id).toBe('b1');
-    const tone = appended.find((block) => block.type === 'blank' && block.key === 'tone');
-    expect(tone).toMatchObject({ label: 'tone', input: 'short', required: true });
-    expect(tone?.id).toBeTruthy();
+    const cleaned = sanitizeBlocksForSave(blocks);
+    expect(cleaned).toHaveLength(4);
+    expect(cleaned[0]).toMatchObject({ type: 'text', text: '请为 产品 ' });
+    expect(cleaned[1]).toMatchObject({
+      type: 'blank',
+      key: 'product',
+      label: 'product',
+      required: false,
+      maxLength: 200,
+    });
+    expect(cleaned[2]).toMatchObject({ type: 'blank', key: 'style', required: false });
+    expect(cleaned[3]).toMatchObject({
+      type: 'blank',
+      key: 'tone',
+      options: ['克制', '活泼'],
+      required: false,
+    });
+    // 必填字段仍保留在数据层以兼容旧数据/服务端 schema
+    expect((cleaned[1] as Extract<PromptBlock, { type: 'blank' }>).required).toBe(false);
   });
 
-  it('toBlocksReusing reuses matching text/key blocks', () => {
-    const previous: PromptBlock[] = [
-      { id: 'oldBlank', type: 'blank', key: 'name', label: '名称', input: 'short', required: true },
-    ];
-    const content = normalize(parse('你好 {{name}}'));
-    const blocks = toBlocksReusing(content, previous);
-    expect(blocks.map((block) => block.type)).toEqual(['text', 'blank']);
-    expect(blocks[1].id).toBe('oldBlank');
-  });
-
-  it('normalizes blanks: label defaults to key, metadata survives round-trip', () => {
-    const meta = {
-      product: { label: '产品名称', hint: '如 Notion', input: 'short' as const, required: true },
-      notes: { label: '备注', input: 'long' as const, required: false },
-    };
-    const blocks = deriveDraftBlocks('{{product}} 的 {{notes}}，再提 {{product}}', meta, []);
-    const blanks = blocks.filter(
-      (block): block is Extract<PromptBlock, { type: 'blank' }> => block.type === 'blank',
-    );
-    expect(blanks).toHaveLength(3);
-    expect(blanks[0]).toMatchObject({ key: 'product', label: '产品名称', hint: '如 Notion' });
-    expect(blanks[1]).toMatchObject({ key: 'notes', input: 'long', required: false });
-    expect(blanks[2].key).toBe('product');
-    // 再次解析同一源码时复用上一轮 id
-    const again = deriveDraftBlocks('{{product}} 的 {{notes}}，再提 {{product}}', meta, blocks);
-    expect(again.map((block) => block.id)).toEqual(blocks.map((block) => block.id));
-    const stored = blocks as unknown as Block[];
-    expect(render(parse(render(stored), { meta: metaFromBlocks(blocks) }))).toBe(render(stored));
-  });
-
-  it('reports raw/block/blank limit warnings', () => {
+  it('报告 raw/block/blank 限额提示', () => {
     expect(templateLimitMessages('短', [])).toEqual([]);
-    expect(templateLimitMessages(' a'.repeat(LIMITS.rawTemplate), [])[0]).toContain('32,768');
+    const tooLongRaw = ' a'.repeat(LIMITS.rawTemplate);
+    expect(templateLimitMessages(tooLongRaw, [])[0]).toContain('32,768');
     const manyBlanks: PromptBlock[] = Array.from({ length: LIMITS.blanks + 1 }, (_, i) => ({
       id: `b${i}`,
       type: 'blank' as const,

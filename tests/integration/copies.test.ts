@@ -291,20 +291,25 @@ describe('POST /api/v1/prompts/:id/copies（存档并复制）', () => {
     expect(version!.compiledText).toBe('请为 咖啡 写一段全新的介绍。');
   });
 
-  it('未知 key 被忽略；缺失必填 → 400 VALIDATION_FAILED 不建档', async (ctx) => {
+  it('2026-12-22：必填移除后缺失空位可存档（空串）；未知 key 仍被忽略', async (ctx) => {
     if (!needsDb(ctx)) return;
     const promptId = await makePrompt(alpha);
     const rev = (await PromptTemplate.findById(promptId).lean())!.rev;
 
-    const missing = await postCopy(promptId, { rev, values: {} });
-    expect(missing.status).toBe(400);
-    const missingBody = await body<{ error: { code: string; fields?: Record<string, string> } }>(
-      missing,
-    );
-    expect(missingBody.error.code).toBe('VALIDATION_FAILED');
-    expect(missingBody.error.fields?.product).toBeTruthy();
-    expect(await PromptVersion.countDocuments({ templateId: promptId })).toBe(0);
-    expect(await CopyEvent.countDocuments({ templateId: promptId })).toBe(0);
+    // 旧模板的 required=true 不再阻断：未填写输出空串并建档 V1
+    const withEmpty = await postCopy(promptId, { rev, values: {} });
+    expect(withEmpty.status).toBe(201);
+    const emptyVersion = await PromptVersion.findById(
+      (await body<CopyBody>(withEmpty)).version.id,
+    ).lean();
+    expect(emptyVersion!.compiledText).toBe('请为  写一段介绍。');
+    const emptyValues = emptyVersion!.values as unknown;
+    const emptyKeys =
+      emptyValues instanceof Map
+        ? Array.from(emptyValues.keys())
+        : Object.keys(emptyValues as object);
+    expect(emptyKeys).toEqual([]);
+    expect(await CopyEvent.countDocuments({ templateId: promptId })).toBe(1);
 
     const ok = await postCopy(promptId, {
       rev,

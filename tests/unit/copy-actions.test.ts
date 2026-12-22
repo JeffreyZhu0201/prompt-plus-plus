@@ -78,12 +78,12 @@ describe('local compile helpers', () => {
     expect(filterKnownValues(blocks, { product: 'a', unknown: 'b' })).toEqual({ product: 'a' });
   });
 
-  it('reports missing required keys and compiled length limit', () => {
-    const missing = compileLocally(blocks, {});
-    expect(missing).toMatchObject({ ok: false, kind: 'missing', missing: ['product'] });
-    if (!missing.ok && missing.kind === 'missing') {
-      expect(missing.message).toContain('1 个必填项');
-    }
+  it('2026-12-22：required 不再阻断编译（缺失输出空串），仍校验编译长度上限', () => {
+    const empty = compileLocally(blocks, {});
+    expect(empty).toMatchObject({
+      ok: true,
+      compiledText: '请为  写一段介绍，语气 。',
+    });
 
     const hugeBlocks: PromptBlock[] = [
       { id: 'b', type: 'blank', key: 'big', label: '大', input: 'long', required: true },
@@ -112,11 +112,14 @@ describe('runCopyOnly（仅复制，全程本地）', () => {
     fetchSpy.mockRestore();
   });
 
-  it('aborts on missing required before touching clipboard', async () => {
+  it('unfilled blanks compile to empty text and still copy (no required gate)', async () => {
     const clipboard = vi.fn(okClipboard());
     const result = await runCopyOnly({ blocks, values: {}, clipboard });
-    expect(result).toMatchObject({ stage: 'missing', missing: ['product'] });
-    expect(clipboard).not.toHaveBeenCalled();
+    expect(result).toMatchObject({
+      stage: 'done',
+      compiledText: '请为  写一段介绍，语气 。',
+    });
+    expect(clipboard).toHaveBeenCalledWith('请为  写一段介绍，语气 。');
   });
 
   it('returns manual fallback data when clipboard is denied', async () => {
@@ -145,14 +148,14 @@ describe('runCopyOnly（仅复制，全程本地）', () => {
 });
 
 describe('runSaveAndCopy（存档并复制）', () => {
-  it('validates required first: no clipboard, no flush, no POST', async () => {
+  it('unfilled blanks are allowed: flush → clipboard → POST in order', async () => {
     const events: string[] = [];
     const flush = vi.fn(async () => {
       events.push('flush');
       return { ok: true as const, rev: 4, blocks };
     });
-    const postCopy = vi.fn(async () => {
-      events.push('post');
+    const postCopy = vi.fn(async (payload: PostCopyPayload) => {
+      events.push(`post:${JSON.stringify(payload.values)}`);
       return { ok: true as const, status: 201 as const, body: copyResponse(false) };
     });
     const result = await runSaveAndCopy(
@@ -164,10 +167,11 @@ describe('runSaveAndCopy（存档并复制）', () => {
         postCopy,
       }),
     );
-    expect(result.stage).toBe('missing');
-    expect(events).toEqual([]);
-    expect(flush).not.toHaveBeenCalled();
-    expect(postCopy).not.toHaveBeenCalled();
+    expect(result).toMatchObject({
+      stage: 'done',
+      compiledText: '请为  写一段介绍，语气 。',
+    });
+    expect(events).toEqual(['flush', 'clipboard:请为  写一段介绍，语气 。', 'post:{}']);
   });
 
   it('clean fill mode: clipboard write happens before POST, payload canonical', async () => {

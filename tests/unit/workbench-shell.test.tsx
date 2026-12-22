@@ -187,7 +187,7 @@ describe('WorkbenchShell data flow', () => {
     expect(screen.getByText('会议纪要')).toBeTruthy();
     expect(screen.getAllByText('周报生成').length).toBeGreaterThanOrEqual(1);
     expect(screen.getByText('请为')).toBeTruthy();
-    expect(screen.getByLabelText('产品名称 *')).toBeTruthy();
+    expect(screen.getByLabelText('产品名称')).toBeTruthy();
     expect(screen.getByText('latest')).toBeTruthy();
     expect(screen.getByText('复制后会在这里留下第一条快照。')).toBeTruthy();
     expect(screen.getByRole('main', { name: 'Prompt++ 工作台' })).toBeTruthy();

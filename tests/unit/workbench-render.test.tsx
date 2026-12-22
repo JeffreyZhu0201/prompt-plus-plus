@@ -236,7 +236,7 @@ describe('CategoryTree', () => {
 describe('FillDocument', () => {
   it('renders text, inline inputs, long textarea and select; shared keys stay in sync', () => {
     render(<FillDocument prompt={promptDetail()} userId="u1" />);
-    const productInputs = screen.getAllByLabelText('产品名称 *') as HTMLInputElement[];
+    const productInputs = screen.getAllByLabelText('产品名称') as HTMLInputElement[];
     expect(productInputs).toHaveLength(2);
     expect(screen.getByText(/请为/)).toBeTruthy();
 
@@ -272,7 +272,7 @@ describe('FillDocument', () => {
     );
     render(<FillDocument prompt={promptDetail()} userId="u1" />);
     await waitFor(() => {
-      const inputs = screen.getAllByLabelText('产品名称 *') as HTMLInputElement[];
+      const inputs = screen.getAllByLabelText('产品名称') as HTMLInputElement[];
       expect(inputs[0].value).toBe('已有草稿');
       expect(inputs[1].value).toBe('已有草稿');
     });
@@ -306,11 +306,13 @@ describe('VersionPane and feedback states', () => {
     );
   }
 
-  it('shows latest row and the first-snapshot empty state', () => {
+  it('shows latest row; first-snapshot hint lives in the accessible header tooltip, not the list', () => {
     renderVersionPane();
     expect(screen.getByText('latest')).toBeTruthy();
     expect(screen.getByText('当前模板')).toBeTruthy();
-    expect(screen.getByText('复制后会在这里留下第一条快照。')).toBeTruthy();
+    const tooltip = screen.getByRole('tooltip');
+    expect(tooltip.textContent).toContain('复制后会在这里留下第一条快照。');
+    expect(document.querySelector('.version-empty')).toBeNull();
     expect(screen.getByText('3 次复制')).toBeTruthy();
   });
 
@@ -333,7 +335,8 @@ describe('VersionPane and feedback states', () => {
     });
     expect(screen.getByText('V3')).toBeTruthy();
     expect(screen.getByText('812 字符 · 只读快照')).toBeTruthy();
-    expect(screen.queryByText('复制后会在这里留下第一条快照。')).toBeNull();
+    expect(document.querySelector('.version-empty')).toBeNull();
+    expect(screen.getByRole('tooltip').textContent).toContain('复制后会在这里留下第一条快照。');
   });
 
   it('shows empty state when no prompt is selected', () => {
