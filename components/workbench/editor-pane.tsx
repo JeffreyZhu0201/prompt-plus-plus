@@ -3,7 +3,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { useEffect, useMemo, useRef, useState, type ComponentType } from 'react';
 
-import { FillDocument } from '@/components/workbench/fill-document';
+import { StaticFillDocument } from '@/components/workbench/static-fill-document';
 import { ModeSwitch } from '@/components/workbench/mode-switch';
 import { EmptyState, ErrorPanel, Skeleton } from '@/components/ui/feedback';
 import { pushToast } from '@/components/ui/toast';
@@ -245,7 +245,7 @@ function StaticEditorFallback({
                 </ul>
               ) : null}
             </div>
-            <FillDocument prompt={prompt} userId={userId} />
+            <StaticFillDocument prompt={prompt} userId={userId} />
           </article>
         ) : null}
       </div>

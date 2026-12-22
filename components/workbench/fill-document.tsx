@@ -2,6 +2,7 @@
 
 import { useEffect } from 'react';
 
+import { AutoSizeTextarea } from '@/components/workbench/auto-size-textarea';
 import { cn } from '@/lib/utils/cn';
 import type { PromptBlock, PromptDetail } from '@/lib/workbench/types';
 import { useWorkbenchStore } from '@/stores/workbench-store';
@@ -9,8 +10,6 @@ import { useWorkbenchStore } from '@/stores/workbench-store';
 type FillDocumentProps = {
   prompt: PromptDetail;
   userId: string;
-  /** 必填校验缺失的空位 key（红框提示，PLAN §3.5.4）。 */
-  missingKeys?: string[];
 };
 
 function valueOfBlock(
@@ -22,12 +21,14 @@ function valueOfBlock(
 }
 
 /**
- * 填写态正文（PLAN §6.5）：
+ * 填写态正文（PLAN §6.5 / 2026-12-22 优化）：
  * - 固定文本只读（serif 16/28，保留换行与空格）；
  * - `short` / `select` 空位在行内渲染，`long` 空位为块级 textarea；
+ * - 2026-12-22：取消必填标记与校验（`required` 字段仅为数据兼容保留）；
+ * - 短空位使用自动扩宽、到达上限后换行、自动增高的行内 textarea，不遮挡相邻文字；
  * - 同 key 空位共享一个值；值保存在 Zustand 草稿 + localStorage（`pp:draft:{promptId}:{userId}`）。
  */
-export function FillDocument({ prompt, userId, missingKeys = [] }: FillDocumentProps) {
+export function FillDocument({ prompt, userId }: FillDocumentProps) {
   const values = useWorkbenchStore((state) => state.drafts[prompt.id]);
   const ensureDraftLoaded = useWorkbenchStore((state) => state.ensureDraftLoaded);
   const setDraftValue = useWorkbenchStore((state) => state.setDraftValue);
@@ -37,7 +38,6 @@ export function FillDocument({ prompt, userId, missingKeys = [] }: FillDocumentP
   }, [prompt.id, userId, ensureDraftLoaded]);
 
   const draft = values ?? {};
-  const missingSet = new Set(missingKeys);
 
   function valueOf(block: Extract<PromptBlock, { type: 'blank' }>): string {
     return valueOfBlock(block, draft);
@@ -45,13 +45,6 @@ export function FillDocument({ prompt, userId, missingKeys = [] }: FillDocumentP
 
   function changeValue(block: Extract<PromptBlock, { type: 'blank' }>, value: string) {
     setDraftValue(prompt.id, userId, block.key, value);
-  }
-
-  function inlineWidth(block: Extract<PromptBlock, { type: 'blank' }>, value: string): string {
-    const valueLen = Array.from(value).length;
-    const labelLen = Array.from(block.label).length + (block.required ? 2 : 0);
-    const chars = Math.max(6, Math.min(Math.max(valueLen, labelLen) + 2, 24));
-    return `${Math.min(320, Math.max(96, chars * 14 + 24))}px`;
   }
 
   if (prompt.blocks.length === 0) {
@@ -79,37 +72,38 @@ export function FillDocument({ prompt, userId, missingKeys = [] }: FillDocumentP
         }
 
         const value = valueOf(block);
-        const missing = block.required && value.trim().length === 0 && missingSet.has(block.key);
-        const requiredLabel = `${block.label}${block.required ? ' *' : ''}`;
         const describedBy = block.hint ? `${key}-hint` : undefined;
 
         if (block.input === 'long') {
           return (
-            <div
-              key={key}
-              className={cn('blank-block', missing && 'blank-block--missing')}
-              data-blank-block={block.key}
-            >
+            <div key={key} className={cn('blank-block')} data-blank-block={block.key}>
               <label className="blank-block__label" htmlFor={`blank-${key}`}>
-                {requiredLabel}
+                {block.label}
               </label>
               {block.hint ? (
                 <span id={`${key}-hint`} className="blank-block__hint">
                   {block.hint}
                 </span>
               ) : null}
-              <textarea
+              <AutoSizeTextarea
+                mode="block"
                 id={`blank-${key}`}
-                className="blank-block__input"
-                data-blank-key={block.key}
-                rows={3}
+                className="blank-block__input blank-block__input--auto"
                 value={value}
                 placeholder={block.hint || `填写${block.label}`}
-                aria-describedby={describedBy}
-                aria-required={block.required}
-                aria-invalid={missing || undefined}
+                ariaDescribedBy={describedBy}
                 maxLength={block.maxLength}
-                onChange={(event) => changeValue(block, event.target.value)}
+                dataBlankKey={block.key}
+                sizeOptions={{
+                  charWidth: 9,
+                  lineHeight: 24,
+                  paddingX: 18,
+                  paddingY: 18,
+                  minWidth: 160,
+                  minHeight: 68,
+                  maxWidth: 640,
+                }}
+                onChange={(next) => changeValue(block, next)}
               />
             </div>
           );
@@ -119,16 +113,14 @@ export function FillDocument({ prompt, userId, missingKeys = [] }: FillDocumentP
           return (
             <select
               key={key}
-              className={cn('blank-inline', 'blank-select', missing && 'blank--missing')}
+              className={cn('blank-inline', 'blank-select')}
               data-blank-key={block.key}
-              aria-label={requiredLabel}
-              aria-required={block.required}
-              aria-invalid={missing || undefined}
+              aria-label={block.label}
               title={block.hint ?? block.label}
               value={value}
               onChange={(event) => changeValue(block, event.target.value)}
             >
-              <option value="">{requiredLabel}</option>
+              <option value="">{block.label}</option>
               {(block.options ?? []).map((option) => (
                 <option key={option} value={option}>
                   {option}
@@ -139,20 +131,26 @@ export function FillDocument({ prompt, userId, missingKeys = [] }: FillDocumentP
         }
 
         return (
-          <input
+          <AutoSizeTextarea
             key={key}
-            type="text"
-            className={cn('blank-inline', 'blank-input', missing && 'blank--missing')}
-            data-blank-key={block.key}
-            style={{ width: inlineWidth(block, value) }}
-            aria-label={requiredLabel}
-            aria-required={block.required}
-            aria-invalid={missing || undefined}
-            title={block.hint ?? block.label}
-            placeholder={requiredLabel}
+            mode="inline"
+            className="blank-inline blank-inline--auto"
             value={value}
+            ariaLabel={block.label}
+            title={block.hint ?? block.label}
+            placeholder={block.label}
             maxLength={block.maxLength}
-            onChange={(event) => changeValue(block, event.target.value)}
+            dataBlankKey={block.key}
+            sizeOptions={{
+              charWidth: 14,
+              lineHeight: 24,
+              paddingX: 10,
+              paddingY: 4,
+              minWidth: 96,
+              minHeight: 28,
+              maxWidth: 520,
+            }}
+            onChange={(next) => changeValue(block, next)}
           />
         );
       })}
@@ -183,7 +181,7 @@ export function FillDocumentReadOnly({ blocks, values }: FillDocumentReadOnlyPro
           );
         }
         const value = valueOfBlock(block, values);
-        const label = `${block.label}${block.required ? ' *' : ''}`;
+        const label = block.label;
         const empty = value.length === 0;
 
         if (block.input === 'long') {

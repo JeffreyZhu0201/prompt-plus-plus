@@ -4,7 +4,7 @@ import type { Block, BlockContent } from './types';
 /**
  * 编译（PLAN §6.5 / §5.3）：
  * - text 原样输出，blank 输出 values[key]（缺省值兜底，可选为空则空串）；
- * - 必填且无值 → 记入 missing[]；
+ * - 2026-12-22 起必填校验移除：`required` 仅为兼容字段，`missing` 恒为空数组；
  * - values 中出现模板没有的 key → UNKNOWN_KEY 警告；
  * - 输出仅 trim 首尾，不重排空白；
  * - 字符数按码位（Array.from）。
@@ -46,7 +46,6 @@ export function compile(
       parts.push(String(block.defaultValue));
       continue;
     }
-    if (block.required) missing.push(block.key);
     parts.push('');
   }
 

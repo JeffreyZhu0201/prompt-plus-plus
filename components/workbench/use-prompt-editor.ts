@@ -5,9 +5,9 @@ import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'r
 
 import { pushToast } from '@/components/ui/toast';
 import { ApiClientError, apiErrorMessage } from '@/lib/api/client';
+import type { BlankSettingsPatch } from '@/components/workbench/blank-settings-panel';
 import { LIMITS } from '@/lib/limits';
-import { normalize, parse } from '@/lib/prompt/blocks';
-import type { BlankMetaMap, BlockContent } from '@/lib/prompt/types';
+import { render } from '@/lib/prompt/blocks';
 import { fetchPrompt, patchCachedPrompt, promptQueryOptions } from '@/lib/query/client';
 import { duplicatePromptRemote, patchPromptRemote } from '@/lib/workbench/copy-client';
 import type { FlushOutcome } from '@/lib/workbench/copy-actions';
@@ -19,16 +19,10 @@ import {
   saveStatusLabel,
   type EditorState,
 } from '@/lib/workbench/editor-machine';
-import type { BlankInput, PromptBlock, PromptDetail } from '@/lib/workbench/types';
+import type { PromptBlock, PromptDetail } from '@/lib/workbench/types';
 import { useWorkbenchStore } from '@/stores/workbench-store';
 
-export type BlankMetaPatch = Partial<{
-  label: string;
-  hint: string;
-  input: BlankInput;
-  required: boolean;
-  options: string[];
-}>;
+export type BlankMetaPatch = BlankSettingsPatch;
 
 let clientBlockCounter = 0;
 
@@ -37,96 +31,62 @@ function makeClientBlockId(): string {
   return `c${Date.now().toString(36)}${clientBlockCounter.toString(36)}`.slice(0, 24);
 }
 
-export function metaFromBlocks(blocks: PromptBlock[]): BlankMetaMap {
-  const meta: BlankMetaMap = {};
+/** 深拷贝 blocks 并补齐缺失 id，避免直接修改 query 缓存对象。 */
+export function cloneDraftBlocks(blocks: PromptBlock[]): PromptBlock[] {
+  return blocks.map((block) =>
+    block.type === 'text'
+      ? { ...block, id: block.id ?? makeClientBlockId() }
+      : {
+          ...block,
+          id: block.id ?? makeClientBlockId(),
+          ...(block.options ? { options: [...block.options] } : {}),
+        },
+  );
+}
+
+/**
+ * 发送/保存前的规范化：
+ * - 丢弃空文本块并合并相邻文本块；
+ * - 空位 label 为空时回退为 key，按 schema 限额截断；
+ * - `required` 显式写 false（必填 UI/校验已移除，字段仅为兼容保留）。
+ */
+export function sanitizeBlocksForSave(blocks: PromptBlock[]): PromptBlock[] {
+  const result: PromptBlock[] = [];
   for (const block of blocks) {
-    if (block.type !== 'blank') continue;
-    meta[block.key] = {
-      label: block.label,
-      ...(block.hint !== undefined ? { hint: block.hint } : {}),
-      input: block.input,
-      ...(block.options !== undefined ? { options: block.options } : {}),
-      required: block.required,
-      maxLength: block.maxLength ?? (block.input === 'long' ? 4000 : 200),
-      ...(block.defaultValue !== undefined ? { defaultValue: block.defaultValue } : {}),
-    };
-  }
-  return meta;
-}
-
-function sanitizeMeta(meta: BlankMetaMap): BlankMetaMap {
-  const clean: BlankMetaMap = {};
-  for (const [key, value] of Object.entries(meta)) {
-    const label = value.label?.trim();
-    clean[key] = {
-      ...value,
-      label: label ? Array.from(label).slice(0, LIMITS.blankLabel).join('') : key,
-      ...(value.hint !== undefined
-        ? { hint: Array.from(value.hint).slice(0, LIMITS.blankHint).join('') }
-        : {}),
-      ...(value.options !== undefined
-        ? { options: value.options.slice(0, LIMITS.blankOptions) }
-        : {}),
-    };
-  }
-  return clean;
-}
-
-/** 内容层 → 存储层，尽量复用上一轮 block id，避免每次保存都换 id。 */
-export function toBlocksReusing(content: BlockContent[], previous: PromptBlock[]): PromptBlock[] {
-  const used = new Set<number>();
-  return content.map((block, index) => {
-    let match = -1;
-    const atIndex = previous[index];
-    if (
-      atIndex &&
-      !used.has(index) &&
-      atIndex.type === block.type &&
-      (block.type !== 'blank' || (atIndex.type === 'blank' && atIndex.key === block.key))
-    ) {
-      match = index;
-    }
-    if (match === -1) {
-      for (let j = 0; j < previous.length; j += 1) {
-        if (used.has(j)) continue;
-        const candidate = previous[j];
-        if (candidate.type !== block.type) continue;
-        if (block.type === 'blank') {
-          if (candidate.type === 'blank' && candidate.key === block.key) {
-            match = j;
-            break;
-          }
-        } else if (candidate.type === 'text' && candidate.text === block.text) {
-          match = j;
-          break;
-        }
-      }
-    }
-    if (match === -1) {
-      for (let j = 0; j < previous.length; j += 1) {
-        if (used.has(j)) continue;
-        if (previous[j].type === block.type) {
-          match = j;
-          break;
-        }
-      }
-    }
-    if (match !== -1) used.add(match);
-    const id = match !== -1 && previous[match].id ? previous[match].id! : makeClientBlockId();
     if (block.type === 'text') {
-      return { id, type: 'text', text: block.text };
+      if (block.text.length === 0) continue;
+      const last = result[result.length - 1];
+      if (last && last.type === 'text') {
+        result[result.length - 1] = { ...last, text: last.text + block.text };
+      } else {
+        result.push({ id: block.id ?? makeClientBlockId(), type: 'text', text: block.text });
+      }
+      continue;
     }
-    return { id, ...block } as Extract<PromptBlock, { type: 'blank' }>;
-  });
-}
-
-export function deriveDraftBlocks(
-  raw: string,
-  meta: BlankMetaMap,
-  previous: PromptBlock[],
-): PromptBlock[] {
-  const content = normalize(parse(raw, { meta: sanitizeMeta(meta) }));
-  return toBlocksReusing(content, previous);
+    const input = block.input ?? 'short';
+    const label = Array.from((block.label ?? '').trim() || block.key)
+      .slice(0, LIMITS.blankLabel)
+      .join('');
+    const hint =
+      block.hint !== undefined
+        ? Array.from(block.hint).slice(0, LIMITS.blankHint).join('')
+        : undefined;
+    const options =
+      input === 'select' && block.options ? block.options.slice(0, LIMITS.blankOptions) : undefined;
+    result.push({
+      id: block.id ?? makeClientBlockId(),
+      type: 'blank',
+      key: block.key,
+      label,
+      ...(hint !== undefined ? { hint } : {}),
+      input,
+      ...(options !== undefined ? { options } : {}),
+      required: false,
+      maxLength: block.maxLength ?? (input === 'long' ? 4000 : 200),
+      ...(block.defaultValue !== undefined ? { defaultValue: block.defaultValue } : {}),
+    });
+  }
+  return result;
 }
 
 export function templateLimitMessages(raw: string, blocks: PromptBlock[]): string[] {
@@ -144,6 +104,18 @@ export function templateLimitMessages(raw: string, blocks: PromptBlock[]): strin
   return messages;
 }
 
+function stripBlockIds(blocks: PromptBlock[]): unknown[] {
+  return blocks.map((block) => {
+    if (block.type === 'text') return { type: 'text', text: block.text };
+    const { id: _id, ...rest } = block;
+    return rest;
+  });
+}
+
+function blocksSignature(blocks: PromptBlock[]): string {
+  return JSON.stringify(stripBlockIds(sanitizeBlocksForSave(blocks)));
+}
+
 export type UsePromptEditorParams = {
   prompt: PromptDetail | undefined;
   workspaceId: string;
@@ -154,9 +126,7 @@ export type UsePromptEditorParams = {
 
 export type PromptEditorApi = {
   state: EditorState;
-  draftRaw: string;
   draftBlocks: PromptBlock[];
-  metaMap: BlankMetaMap;
   values: Record<string, string>;
   warnings: string[];
   saveError: string | null;
@@ -165,9 +135,9 @@ export type PromptEditorApi = {
   isDirty: () => boolean;
   effectiveBlocks: PromptBlock[];
   toggleEditMode: () => Promise<void>;
-  handleRawChange: (raw: string) => void;
+  updateTextBlock: (blockId: string, text: string) => void;
   updateBlankMeta: (key: string, patch: BlankMetaPatch) => void;
-  setComposing: (composing: boolean) => void;
+  setValue: (key: string, value: string) => void;
   flush: () => Promise<FlushOutcome>;
   loadLatest: () => Promise<boolean>;
   duplicateLocal: () => Promise<PromptDetail>;
@@ -176,9 +146,9 @@ export type PromptEditorApi = {
 };
 
 /**
- * 第 3 列编辑器会话（PLAN §3.4 / §3.5.3）：
+ * 第 3 列编辑器会话（PLAN §3.4 / §3.5.3 / 2026-12-22 行内编辑改造）：
  * - 编辑模式状态机（FILL / EDIT / SAVING / CONFLICT / PREVIEW）；
- * - 源码草稿（rawTemplate + 空位元数据）→ 稳定 blocks；
+ * - 草稿以 blocks 为主（固定文字 + 空位元数据），不再维护 rawTemplate 源码；
  * - 600ms 防抖自动保存（PATCH 带 rev）、网络失败指数退避重试 3 次、409 冲突；
  * - 空位填写值仍由 Zustand 草稿 + localStorage 管理；
  * - 向 editor-controller 注册 flush，供切模板/分类/进入预览前调用。
@@ -192,33 +162,30 @@ export function usePromptEditor({
 }: UsePromptEditorParams): PromptEditorApi {
   const queryClient = useQueryClient();
   const [state, dispatch] = useReducer(editorReducer, prompt?.rev ?? 1, initialEditorState);
-  const [draftRaw, setDraftRaw] = useState(prompt?.rawTemplate ?? '');
-  const [metaMap, setMetaMap] = useState<BlankMetaMap>(() =>
-    prompt ? metaFromBlocks(prompt.blocks) : {},
+  const [draftBlocks, setDraftBlocks] = useState<PromptBlock[]>(() =>
+    cloneDraftBlocks(prompt?.blocks ?? []),
   );
   const [saveError, setSaveError] = useState<string | null>(null);
 
   const promptId = prompt?.id ?? null;
   const storeValues = useWorkbenchStore((s) => (promptId ? s.drafts[promptId] : undefined));
   const ensureDraftLoaded = useWorkbenchStore((s) => s.ensureDraftLoaded);
+  const setDraftValue = useWorkbenchStore((s) => s.setDraftValue);
   const setEditModePreference = useWorkbenchStore((s) => s.setEditModePreference);
   const values = useMemo(() => storeValues ?? {}, [storeValues]);
 
   const promptRef = useRef(prompt);
   const stateRef = useRef(state);
-  const rawRef = useRef(draftRaw);
-  const metaRef = useRef(metaMap);
+  const blocksRef = useRef(draftBlocks);
   const revRef = useRef(prompt?.rev ?? 1);
   const dirtyRef = useRef(false);
   const conflictRef = useRef(false);
   const canEditRef = useRef(canEdit);
   const previewRef = useRef(previewActive);
-  const previousBlocksRef = useRef<PromptBlock[]>(prompt?.blocks ?? []);
   const debounceTimerRef = useRef<number | null>(null);
   const retryTimerRef = useRef<number | null>(null);
   const retryCountRef = useRef(0);
   const savingPromiseRef = useRef<Promise<FlushOutcome> | null>(null);
-  const composingRef = useRef(false);
   const flushRef = useRef<() => Promise<FlushOutcome>>(async () => ({
     ok: true,
     rev: 0,
@@ -227,24 +194,13 @@ export function usePromptEditor({
 
   promptRef.current = prompt;
   stateRef.current = state;
-  rawRef.current = draftRaw;
-  metaRef.current = metaMap;
+  blocksRef.current = draftBlocks;
   canEditRef.current = canEdit;
   previewRef.current = previewActive;
 
-  const draftBlocks = useMemo(() => {
-    if (!prompt) return [];
-    const blocks = deriveDraftBlocks(draftRaw, metaMap, previousBlocksRef.current);
-    previousBlocksRef.current = blocks;
-    return blocks;
-  }, [draftRaw, metaMap, prompt]);
-
-  const blocksRef = useRef(draftBlocks);
-  blocksRef.current = draftBlocks;
-
   const warnings = useMemo(
-    () => templateLimitMessages(draftRaw, draftBlocks),
-    [draftRaw, draftBlocks],
+    () => templateLimitMessages(render(draftBlocks as Parameters<typeof render>[0]), draftBlocks),
+    [draftBlocks],
   );
 
   useEffect(() => {
@@ -271,13 +227,10 @@ export function usePromptEditor({
   }, [clearDebounce, clearRetry]);
 
   const resetLocalFromPrompt = useCallback((next: PromptDetail) => {
-    previousBlocksRef.current = next.blocks;
-    rawRef.current = next.rawTemplate;
-    const meta = metaFromBlocks(next.blocks);
-    metaRef.current = meta;
+    const cloned = cloneDraftBlocks(next.blocks);
+    blocksRef.current = cloned;
     revRef.current = next.rev;
-    setDraftRaw(next.rawTemplate);
-    setMetaMap(meta);
+    setDraftBlocks(cloned);
     setSaveError(null);
   }, []);
 
@@ -304,12 +257,10 @@ export function usePromptEditor({
     if (!current) return;
     if (!dirtyRef.current && !conflictRef.current && revRef.current !== current.rev) {
       revRef.current = current.rev;
+      resetLocalFromPrompt(current);
       dispatch({ type: 'SYNC_SERVER', rev: current.rev });
-      if (stateRef.current.mode === 'FILL') {
-        previousBlocksRef.current = current.blocks;
-      }
     }
-  }, [prompt?.id, prompt?.rev]);
+  }, [prompt?.id, prompt?.rev, resetLocalFromPrompt]);
 
   /* —— 预览态进入/退出（与 URL v 同步） —— */
   useEffect(() => {
@@ -327,15 +278,14 @@ export function usePromptEditor({
       const currentPrompt = promptRef.current;
       if (!currentPrompt) return { ok: true, rev: startRev, blocks: [] };
       let rev = startRev;
-      let lastBlocks = blocksRef.current;
+      let lastBlocks = sanitizeBlocksForSave(blocksRef.current);
 
       for (let attempt = 0; attempt < 3; attempt += 1) {
-        const blocksToSend = deriveDraftBlocks(
-          rawRef.current,
-          metaRef.current,
-          previousBlocksRef.current,
+        const blocksToSend = sanitizeBlocksForSave(blocksRef.current);
+        const limitMessages = templateLimitMessages(
+          render(blocksToSend as Parameters<typeof render>[0]),
+          blocksToSend,
         );
-        const limitMessages = templateLimitMessages(rawRef.current, blocksToSend);
         if (limitMessages.length > 0) {
           const message = limitMessages[0];
           setSaveError(message);
@@ -347,7 +297,6 @@ export function usePromptEditor({
 
         try {
           const updated = await patchPromptRemote(currentPrompt.id, { rev, blocks: blocksToSend });
-          previousBlocksRef.current = blocksToSend;
           lastBlocks = blocksToSend;
           rev = updated.rev;
           revRef.current = updated.rev;
@@ -357,13 +306,11 @@ export function usePromptEditor({
             title: updated.title,
             description: updated.description,
             tags: updated.tags,
+            sortOrder: updated.sortOrder,
             updatedAt: updated.updatedAt ?? new Date().toISOString(),
           });
 
-          const latestBlocks = deriveDraftBlocks(rawRef.current, metaRef.current, blocksToSend);
-          const stillDirty =
-            JSON.stringify(stripBlockIds(latestBlocks)) !==
-            JSON.stringify(stripBlockIds(blocksToSend));
+          const stillDirty = blocksSignature(blocksRef.current) !== blocksSignature(blocksToSend);
           dirtyRef.current = stillDirty;
           conflictRef.current = false;
           retryCountRef.current = 0;
@@ -406,7 +353,7 @@ export function usePromptEditor({
           const message = isNetwork ? '网络异常，保存失败（将自动重试）' : apiErrorMessage(error);
           setSaveError(message);
           retryCountRef.current += 1;
-          if (retryCountRef.current <= 3 && !composingRef.current) {
+          if (retryCountRef.current <= 3) {
             const delay = 1000 * 2 ** (retryCountRef.current - 1);
             clearRetry();
             retryTimerRef.current = window.setTimeout(() => {
@@ -467,62 +414,58 @@ export function usePromptEditor({
     retryCountRef.current = 0;
     clearRetry();
     dispatch({ type: 'CHANGE' });
-    if (!composingRef.current) scheduleSave(600);
+    scheduleSave(600);
   }, [clearRetry, scheduleSave]);
 
-  const handleRawChange = useCallback(
-    (raw: string) => {
-      rawRef.current = raw;
-      setDraftRaw(raw);
+  const applyBlocks = useCallback(
+    (updater: (blocks: PromptBlock[]) => PromptBlock[]) => {
+      const next = updater(blocksRef.current);
+      blocksRef.current = next;
+      setDraftBlocks(next);
       markChanged();
     },
     [markChanged],
   );
 
-  const updateBlankMeta = useCallback(
-    (key: string, patch: BlankMetaPatch) => {
-      const base =
-        metaRef.current[key] ??
-        (() => {
-          const block = draftBlocks.find(
-            (item): item is Extract<PromptBlock, { type: 'blank' }> =>
-              item.type === 'blank' && item.key === key,
-          );
-          return block
-            ? {
-                label: block.label,
-                hint: block.hint,
-                input: block.input,
-                options: block.options,
-                required: block.required,
-                maxLength: block.maxLength,
-                defaultValue: block.defaultValue,
-              }
-            : { label: key, input: 'short' as const, required: true, maxLength: 200 };
-        })();
-      const merged = { ...base, ...patch } as BlankMetaMap[string];
-      if (patch.hint !== undefined && patch.hint.length === 0) {
-        // 允许清空 hint
-        merged.hint = '';
-      }
-      const next = { ...metaRef.current, [key]: merged };
-      metaRef.current = next;
-      setMetaMap(next);
-      markChanged();
+  const updateTextBlock = useCallback(
+    (blockId: string, text: string) => {
+      applyBlocks((blocks) =>
+        blocks.map((block) =>
+          block.type === 'text' && (block.id ?? '') === blockId ? { ...block, text } : block,
+        ),
+      );
     },
-    [draftBlocks, markChanged],
+    [applyBlocks],
   );
 
-  const setComposing = useCallback(
-    (composing: boolean) => {
-      composingRef.current = composing;
-      if (composing) {
-        clearTimers();
-      } else if (dirtyRef.current) {
-        scheduleSave(600);
-      }
+  const updateBlankMeta = useCallback(
+    (key: string, patch: BlankMetaPatch) => {
+      applyBlocks((blocks) =>
+        blocks.map((block) => {
+          if (block.type !== 'blank' || block.key !== key) return block;
+          const next = { ...block };
+          if (patch.label !== undefined) next.label = patch.label;
+          if (patch.hint !== undefined) next.hint = patch.hint;
+          if (patch.input !== undefined) {
+            next.input = patch.input;
+            if (patch.input === 'long' && next.maxLength === 200) next.maxLength = 4000;
+            if (patch.input === 'short' && next.maxLength === 4000) next.maxLength = 200;
+          }
+          if (patch.options !== undefined) next.options = patch.options;
+          return next;
+        }),
+      );
     },
-    [clearTimers, scheduleSave],
+    [applyBlocks],
+  );
+
+  const setValue = useCallback(
+    (key: string, value: string) => {
+      const currentPrompt = promptRef.current;
+      if (!currentPrompt) return;
+      setDraftValue(currentPrompt.id, userId, key, value);
+    },
+    [setDraftValue, userId],
   );
 
   const toggleEditMode = useCallback(async () => {
@@ -564,6 +507,7 @@ export function usePromptEditor({
         title: latest.title,
         description: latest.description,
         tags: latest.tags,
+        sortOrder: latest.sortOrder,
         updatedAt: latest.updatedAt ?? new Date().toISOString(),
       });
       resetLocalFromPrompt(latest);
@@ -585,24 +529,19 @@ export function usePromptEditor({
       const latest = await fetchPrompt(currentPrompt.id);
       queryClient.setQueryData(promptQueryOptions(currentPrompt.id).queryKey, latest);
       resetLocalFromPrompt(latest);
-      dirtyRef.current = false;
-      conflictRef.current = false;
-      dispatch({ type: 'DISCARD_LOCAL' });
     } catch {
       resetLocalFromPrompt(currentPrompt);
-      dirtyRef.current = false;
-      conflictRef.current = false;
-      dispatch({ type: 'DISCARD_LOCAL' });
     }
+    dirtyRef.current = false;
+    conflictRef.current = false;
+    dispatch({ type: 'DISCARD_LOCAL' });
   }, [clearTimers, queryClient, resetLocalFromPrompt]);
 
   const duplicateLocal = useCallback(async (): Promise<PromptDetail> => {
     const currentPrompt = promptRef.current;
     if (!currentPrompt) throw new Error('no prompt');
     const useDraft = stateRef.current.returnMode === 'EDIT';
-    const blocks = useDraft
-      ? deriveDraftBlocks(rawRef.current, metaRef.current, previousBlocksRef.current)
-      : undefined;
+    const blocks = useDraft ? sanitizeBlocksForSave(blocksRef.current) : undefined;
     const created = await duplicatePromptRemote(
       currentPrompt.id,
       useDraft && blocks ? { blocks } : {},
@@ -651,9 +590,7 @@ export function usePromptEditor({
 
   return {
     state,
-    draftRaw,
     draftBlocks,
-    metaMap,
     values,
     warnings,
     saveError,
@@ -662,21 +599,13 @@ export function usePromptEditor({
     isDirty,
     effectiveBlocks,
     toggleEditMode,
-    handleRawChange,
+    updateTextBlock,
     updateBlankMeta,
-    setComposing,
+    setValue,
     flush,
     loadLatest,
     duplicateLocal,
     discardLocal,
     markConflict,
   };
-}
-
-function stripBlockIds(blocks: PromptBlock[]): unknown[] {
-  return blocks.map((block) => {
-    if (block.type === 'text') return { type: 'text', text: block.text };
-    const { id: _id, ...rest } = block;
-    return rest;
-  });
 }
