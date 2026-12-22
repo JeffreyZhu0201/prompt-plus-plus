@@ -2,9 +2,11 @@
 
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
-import { useForm } from 'react-hook-form';
+import { Controller, useForm } from 'react-hook-form';
 
+import { CategorySelect } from '@/components/ui/category-select';
 import { Dialog, DialogContent, DialogFooter } from '@/components/ui/dialog';
+import { TagInput } from '@/components/ui/tag-input';
 import { pushToast } from '@/components/ui/toast';
 import { apiErrorMessage, apiFetch, apiFieldErrors } from '@/lib/api/client';
 import { LIMITS } from '@/lib/limits';
@@ -17,6 +19,7 @@ import {
 } from '@/lib/query/client';
 import { categoryOptions } from '@/lib/workbench/category-tree';
 import { textLength } from '@/lib/workbench/format';
+import { addTagsFromText } from '@/lib/workbench/tags';
 import type { CategoryNode, PromptDetail, PromptSummary } from '@/lib/workbench/types';
 import { useWorkbenchStore } from '@/stores/workbench-store';
 
@@ -109,6 +112,7 @@ function CreateTemplateDialog({
 
   const {
     register,
+    control,
     handleSubmit,
     setError,
     watch,
@@ -200,7 +204,7 @@ function CreateTemplateDialog({
         description="固定文本里用 {{key}} 表示空位；保存后可在第 3 列填写。"
         size="lg"
       >
-        <form className="form" onSubmit={handleSubmit(submit)} noValidate>
+        <form className="form form--compact" onSubmit={handleSubmit(submit)} noValidate>
           <div className="field-row">
             <div className="field field--grow">
               <label className="field__label" htmlFor="create-title">
@@ -226,19 +230,20 @@ function CreateTemplateDialog({
               <label className="field__label" htmlFor="create-category">
                 分类
               </label>
-              <select
-                id="create-category"
-                className="input select"
-                aria-invalid={Boolean(errors.categoryId)}
-                {...register('categoryId')}
-              >
-                {options.length === 0 ? <option value="">尚无分类</option> : null}
-                {options.map((option) => (
-                  <option key={option.id} value={option.id}>
-                    {option.label}
-                  </option>
-                ))}
-              </select>
+              <Controller
+                control={control}
+                name="categoryId"
+                render={({ field }) => (
+                  <CategorySelect
+                    id="create-category"
+                    value={field.value}
+                    options={options}
+                    onChange={field.onChange}
+                    ariaInvalid={Boolean(errors.categoryId)}
+                    placeholder={options.length === 0 ? '尚无分类' : '请选择分类'}
+                  />
+                )}
+              />
               {errors.categoryId ? (
                 <p className="field__error" role="alert">
                   {errors.categoryId.message}
@@ -333,7 +338,6 @@ type EditForm = {
   title: string;
   categoryId: string;
   description: string;
-  tagsText: string;
 };
 
 type EditPayload = {
@@ -342,18 +346,6 @@ type EditPayload = {
   description: string;
   tags: string[];
 };
-
-function parseTags(input: string): { tags: string[]; error?: string } {
-  const raw = input
-    .split(/[,，、\s]+/)
-    .map((tag) => tag.trim().replace(/^#+/, ''))
-    .filter(Boolean);
-  const tags = Array.from(new Set(raw));
-  if (tags.length > LIMITS.tags) return { tags, error: `标签最多 ${LIMITS.tags} 个` };
-  const tooLong = tags.find((tag) => textLength(tag) > LIMITS.tagLength);
-  if (tooLong) return { tags, error: `单个标签不能超过 ${LIMITS.tagLength} 字` };
-  return { tags };
-}
 
 function sameStringArray(a: string[], b: string[]): boolean {
   return a.length === b.length && a.every((value, index) => value === b[index]);
@@ -374,9 +366,13 @@ function EditTemplateDialog({
   const closePromptDialog = useWorkbenchStore((state) => state.closePromptDialog);
   const options = categoryOptions(categories);
   const [formError, setFormError] = useState<string | null>(null);
+  const [tags, setTags] = useState<string[]>(prompt.tags);
+  const [tagText, setTagText] = useState('');
+  const [tagError, setTagError] = useState<string | null>(null);
 
   const {
     register,
+    control,
     handleSubmit,
     setError,
     formState: { errors },
@@ -385,7 +381,6 @@ function EditTemplateDialog({
       title: prompt.title,
       categoryId: prompt.categoryId,
       description: prompt.description,
-      tagsText: prompt.tags.join(', '),
     },
   });
 
@@ -422,7 +417,7 @@ function EditTemplateDialog({
       let applied = false;
       for (const field of ['title', 'description', 'categoryId', 'tags'] as const) {
         if (fields[field]) {
-          if (field === 'tags') setError('tagsText', { type: 'server', message: fields[field] });
+          if (field === 'tags') setTagError(fields[field]);
           else setError(field, { type: 'server', message: fields[field] });
           applied = true;
         }
@@ -441,9 +436,11 @@ function EditTemplateDialog({
 
   function submit(values: EditForm) {
     setFormError(null);
+    setTagError(null);
     const title = values.title.trim();
     const description = values.description.trim();
-    const { tags, error: tagsError } = parseTags(values.tagsText);
+    const tagResult = addTagsFromText(tags, tagText);
+    const nextTags = tagResult.tags;
     let invalid = false;
 
     if (!title) {
@@ -464,8 +461,8 @@ function EditTemplateDialog({
       });
       invalid = true;
     }
-    if (tagsError) {
-      setError('tagsText', { type: 'server', message: tagsError });
+    if (tagResult.error) {
+      setTagError(tagResult.error);
       invalid = true;
     }
     if (invalid) return;
@@ -474,21 +471,18 @@ function EditTemplateDialog({
       title === prompt.title &&
       description === prompt.description &&
       values.categoryId === prompt.categoryId &&
-      sameStringArray(tags, prompt.tags);
+      sameStringArray(nextTags, prompt.tags);
     if (unchanged) {
       closePromptDialog();
       return;
     }
-    mutation.mutate({ title, categoryId: values.categoryId, description, tags });
+    mutation.mutate({ title, categoryId: values.categoryId, description, tags: nextTags });
   }
 
   return (
     <Dialog open onOpenChange={(open) => !open && closePromptDialog()}>
-      <DialogContent
-        title="编辑模板信息"
-        description="修改标题、描述、分类与标签；正文与空位的编辑在 M3 编辑模式中提供。"
-      >
-        <form className="form" onSubmit={handleSubmit(submit)} noValidate>
+      <DialogContent title="编辑模板信息" description="修改标题、描述、分类与标签。">
+        <form className="form form--compact" onSubmit={handleSubmit(submit)} noValidate>
           <div className="field">
             <label className="field__label" htmlFor="edit-title">
               标题
@@ -513,18 +507,20 @@ function EditTemplateDialog({
             <label className="field__label" htmlFor="edit-category">
               分类
             </label>
-            <select
-              id="edit-category"
-              className="input select"
-              aria-invalid={Boolean(errors.categoryId)}
-              {...register('categoryId')}
-            >
-              {options.map((option) => (
-                <option key={option.id} value={option.id}>
-                  {option.label}
-                </option>
-              ))}
-            </select>
+            <Controller
+              control={control}
+              name="categoryId"
+              render={({ field }) => (
+                <CategorySelect
+                  id="edit-category"
+                  value={field.value}
+                  options={options}
+                  onChange={field.onChange}
+                  ariaInvalid={Boolean(errors.categoryId)}
+                  placeholder="请选择分类"
+                />
+              )}
+            />
             {errors.categoryId ? (
               <p className="field__error" role="alert">
                 {errors.categoryId.message}
@@ -554,20 +550,23 @@ function EditTemplateDialog({
             <label className="field__label" htmlFor="edit-tags">
               标签
             </label>
-            <input
+            <TagInput
               id="edit-tags"
-              className="input"
-              type="text"
-              placeholder="用逗号或空格分隔，最多 8 个"
-              aria-invalid={Boolean(errors.tagsText)}
-              {...register('tagsText')}
+              tags={tags}
+              text={tagText}
+              onTagsChange={setTags}
+              onTextChange={setTagText}
+              ariaInvalid={Boolean(tagError)}
+              ariaDescribedBy="edit-tags-hint"
+              onError={setTagError}
             />
-            <p className="field__hint">
-              最多 {LIMITS.tags} 个标签，每个不超过 {LIMITS.tagLength} 字；重复标签会自动合并。
+            <p className="field__hint" id="edit-tags-hint">
+              输入后按 Tab 生成标签；最多 {LIMITS.tags} 个，每个不超过 {LIMITS.tagLength}{' '}
+              字；重复标签会自动合并。
             </p>
-            {errors.tagsText ? (
+            {tagError ? (
               <p className="field__error" role="alert">
-                {errors.tagsText.message}
+                {tagError}
               </p>
             ) : null}
           </div>
