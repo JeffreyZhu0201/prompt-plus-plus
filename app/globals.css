@@ -3724,3 +3724,648 @@ button {
     border-bottom-color: var(--accent-500);
   }
 }
+
+/* ============================================================
+   2026-12-22 优化：拖拽排序、模板菜单、紧凑弹窗、标签 chip、
+   自定义下拉、行内编辑、自动尺寸、紧凑版本列与悬停预览
+   ============================================================ */
+
+/* —— 拖拽排序指示 —— */
+
+.tree-row[data-dragging='true'],
+.template-row[data-dragging='true'] {
+  opacity: 0.55;
+}
+
+.tree-row[data-drop='before']::after,
+.tree-row[data-drop='after']::after,
+.template-row[data-drop='before']::after,
+.template-row[data-drop='after']::after {
+  position: absolute;
+  right: 0;
+  left: 0;
+  z-index: 2;
+  height: 2px;
+  background: var(--accent-500);
+  content: '';
+  pointer-events: none;
+}
+
+.tree-row[data-drop='before']::after,
+.template-row[data-drop='before']::after {
+  top: 0;
+}
+
+.tree-row[data-drop='after']::after,
+.template-row[data-drop='after']::after {
+  bottom: 0;
+}
+
+/* —— 弹窗紧凑排版（编辑模板信息等） —— */
+
+.form--compact {
+  gap: 10px;
+}
+
+.form--compact .field {
+  gap: 4px;
+}
+
+.form--compact .field-row {
+  gap: 8px;
+}
+
+.form--compact .modal-footer {
+  margin-top: 14px;
+}
+
+.form--compact .input,
+.form--compact .category-select__trigger {
+  height: 32px;
+}
+
+.form--compact .input.textarea {
+  height: auto;
+  min-height: 54px;
+  padding: 6px 10px;
+}
+
+.form--compact .field__hint {
+  line-height: 15px;
+}
+
+.modal-body:has(.form--compact) {
+  margin-top: 12px;
+}
+
+/* —— 标签 chip 输入 —— */
+
+.tag-input-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.tag-input {
+  display: flex;
+  min-height: 32px;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-xs);
+  background: var(--paper-000);
+  cursor: text;
+}
+
+.tag-input:focus-within {
+  border-color: var(--accent-500);
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
+}
+
+.tag-input--invalid {
+  border-color: var(--danger);
+}
+
+.tag-input--disabled {
+  background: var(--paper-100);
+  cursor: not-allowed;
+}
+
+.tag-input__chips {
+  display: flex;
+  margin: 0;
+  padding: 0;
+  flex-wrap: wrap;
+  gap: 4px;
+  list-style: none;
+}
+
+.tag-chip--editable {
+  gap: 3px;
+  padding: 0 3px 0 6px;
+}
+
+.tag-chip__remove {
+  display: inline-flex;
+  width: 16px;
+  height: 16px;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-xs);
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+
+.tag-chip__remove:hover {
+  background: var(--paper-200);
+  color: var(--ink-900);
+}
+
+.tag-chip__remove:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 0;
+}
+
+.tag-input__field {
+  min-width: 72px;
+  height: 24px;
+  flex: 1 1 120px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--ink-900);
+  font-family: var(--font-sans);
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.tag-input__field::placeholder {
+  color: var(--ink-400);
+}
+
+.tag-input__field:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
+  border-radius: var(--radius-xs);
+}
+
+/* —— 自定义分类下拉 —— */
+
+.category-select {
+  position: relative;
+  min-width: 0;
+}
+
+.category-select__trigger {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.category-select__trigger:disabled {
+  background: var(--paper-100);
+  color: var(--ink-400);
+  cursor: not-allowed;
+}
+
+.category-select__trigger--open {
+  border-color: var(--accent-500);
+}
+
+.category-select__value {
+  min-width: 0;
+  overflow: hidden;
+  font-family: var(--font-sans);
+  font-size: 13px;
+  line-height: 20px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.category-select__value--placeholder {
+  color: var(--ink-400);
+}
+
+.category-select__chevron {
+  flex: none;
+  color: var(--ink-500);
+  transition: transform var(--dur-1) var(--ease);
+}
+
+.category-select__chevron--open {
+  transform: rotate(180deg);
+}
+
+.category-select__list {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  left: 0;
+  z-index: 30;
+  max-height: 200px;
+  margin: 0;
+  overflow-y: auto;
+  padding: 4px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-xs);
+  background: var(--paper-000);
+  box-shadow: var(--shadow-float);
+  list-style: none;
+}
+
+.category-select__option {
+  display: flex;
+  min-height: 32px;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px;
+  border-radius: var(--radius-xs);
+  color: var(--ink-900);
+  font-family: var(--font-sans);
+  font-size: 13px;
+  line-height: 20px;
+  cursor: pointer;
+}
+
+.category-select__option--active {
+  background: var(--paper-100);
+}
+
+.category-select__option--selected {
+  font-weight: 500;
+}
+
+.category-select__check {
+  display: inline-flex;
+  width: 14px;
+  flex: none;
+  justify-content: center;
+  color: var(--accent-600);
+}
+
+.category-select__label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* —— 自动尺寸行内编辑框 —— */
+
+.auto-size {
+  display: inline;
+}
+
+.auto-size--block {
+  display: block;
+}
+
+.auto-size__mirror {
+  position: absolute;
+  top: -9999px;
+  left: -9999px;
+  height: 0;
+  overflow: hidden;
+  visibility: hidden;
+  white-space: pre;
+  pointer-events: none;
+}
+
+.auto-size__field {
+  display: inline-block;
+  box-sizing: border-box;
+  max-width: 100%;
+  margin: 0;
+  overflow: hidden;
+  resize: none;
+  vertical-align: baseline;
+}
+
+.editor-text-editable {
+  border-bottom: 1px solid var(--line-strong);
+  border-radius: 1px;
+  cursor: text;
+}
+
+.editor-text-editable:hover {
+  border-bottom-color: var(--ink-500);
+  background: var(--paper-050);
+}
+
+.editor-text-editable:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.editor-inline-input {
+  padding: 0 3px;
+  border: 0;
+  border-bottom: 1px solid var(--accent-500);
+  border-radius: 0;
+  background: var(--paper-050);
+  color: var(--ink-900);
+  font-family: var(--font-serif);
+  font-size: var(--type-lead-size);
+  line-height: var(--type-lead-line);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.editor-inline-input:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
+}
+
+.blank-inline--auto {
+  min-width: 96px;
+  height: auto;
+  max-width: 100%;
+  margin: 0 2px;
+  padding: 0 4px;
+  border: 0;
+  border-bottom: 1px dashed var(--line-strong);
+  border-radius: 0;
+  background: transparent;
+  color: var(--ink-900);
+  font-family: var(--font-sans);
+  font-size: 14px;
+  line-height: 24px;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.blank-inline--auto::placeholder {
+  color: var(--ink-400);
+}
+
+.blank-inline--auto:focus-visible {
+  border-bottom-color: var(--accent-500);
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
+}
+
+.blank-inline-wrap {
+  display: inline-flex;
+  align-items: flex-end;
+  gap: 2px;
+  vertical-align: baseline;
+}
+
+.blank-menu-btn {
+  display: inline-flex;
+  width: 20px;
+  height: 20px;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: var(--radius-xs);
+  background: transparent;
+  color: var(--ink-500);
+  font-family: var(--font-sans);
+  font-size: 14px;
+  line-height: 16px;
+  cursor: pointer;
+}
+
+.blank-menu-btn:hover {
+  border-color: var(--line);
+  background: var(--paper-100);
+  color: var(--ink-900);
+}
+
+.blank-menu-btn:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
+}
+
+.blank-block__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.blank-block--inline-edit {
+  margin: 8px 0;
+}
+
+.blank-block__input--auto {
+  display: block;
+  width: 100%;
+  resize: none;
+  overflow: hidden;
+}
+
+.editor-warnings {
+  margin: 8px 0 0;
+  padding-left: 18px;
+  color: var(--danger);
+  font-family: var(--font-sans);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+/* —— 空位设置面板（无必填项） —— */
+
+.blank-settings {
+  position: fixed;
+  z-index: 76;
+  display: flex;
+  width: 264px;
+  max-width: calc(100vw - 16px);
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-xs);
+  background: var(--paper-000);
+  box-shadow: var(--shadow-float);
+  color: var(--ink-900);
+  font-family: var(--font-sans);
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.blank-settings__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.blank-settings__key {
+  padding: 1px 6px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-chip);
+  background: var(--accent-050);
+  color: var(--accent-soft-text);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.blank-settings__close {
+  width: 24px;
+  height: 24px;
+}
+
+.blank-settings__types {
+  display: flex;
+  gap: 4px;
+}
+
+.blank-settings__type {
+  height: 30px;
+  flex: 1 1 0;
+  padding: 0 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-xs);
+  background: var(--paper-000);
+  color: var(--ink-700);
+  font-family: var(--font-sans);
+  font-size: 12px;
+  line-height: 18px;
+  cursor: pointer;
+}
+
+.blank-settings__type:hover {
+  background: var(--paper-100);
+}
+
+.blank-settings__type--active {
+  border-color: var(--line-strong);
+  background: var(--accent-050);
+  color: var(--accent-soft-text);
+  font-weight: 500;
+}
+
+.blank-settings__note {
+  margin: 0;
+  color: var(--ink-400);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+/* —— 操作条按钮收紧（胶囊样式保留） —— */
+
+.action-bar {
+  gap: 8px;
+  padding: 0 20px;
+}
+
+.action-bar .btn-line,
+.action-bar .btn-pill {
+  height: 32px;
+  min-width: 76px;
+  padding: 0 14px;
+  font-size: 13px;
+  line-height: 18px;
+}
+
+.action-bar .btn-pill {
+  min-width: 108px;
+}
+
+/* —— 紧凑版本列、标题提示与悬停预览 —— */
+
+.version-title-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.version-title {
+  border-radius: var(--radius-xs);
+  cursor: default;
+}
+
+.version-title:hover,
+.version-title:focus-visible {
+  color: var(--ink-900);
+}
+
+.version-header-tooltip {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: -8px;
+  z-index: 50;
+  width: max-content;
+  max-width: 220px;
+  padding: 6px 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-xs);
+  background: var(--paper-000);
+  box-shadow: var(--shadow-float);
+  color: var(--ink-700);
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 400;
+  white-space: normal;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: opacity var(--dur-1) var(--ease);
+}
+
+.version-title-wrap:hover .version-header-tooltip,
+.version-title-wrap:focus-within .version-header-tooltip {
+  opacity: 1;
+  visibility: visible;
+}
+
+.version-row {
+  height: 56px;
+  padding: 6px 12px;
+  gap: 2px;
+}
+
+.version-row__delete {
+  top: 4px;
+}
+
+.version-row__delete-space {
+  width: 18px;
+  height: 18px;
+}
+
+.version-hover-preview {
+  position: fixed;
+  z-index: 70;
+  display: flex;
+  width: 288px;
+  max-height: 200px;
+  flex-direction: column;
+  gap: 6px;
+  overflow: hidden;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-xs);
+  background: var(--paper-000);
+  box-shadow: var(--shadow-float);
+  color: var(--ink-900);
+  font-family: var(--font-sans);
+  pointer-events: none;
+}
+
+.version-hover-preview__head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.version-hover-preview__meta {
+  color: var(--ink-500);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.version-hover-preview__text {
+  display: -webkit-box;
+  margin: 0;
+  overflow: hidden;
+  color: var(--ink-700);
+  font-family: var(--font-serif);
+  font-size: 13px;
+  line-height: 20px;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 7;
+}
+
+.version-hover-preview__text--muted {
+  color: var(--ink-400);
+  font-family: var(--font-sans);
+}
