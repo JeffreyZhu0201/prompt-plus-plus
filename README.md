@@ -200,40 +200,43 @@ app 源码通过 bind mount 挂载，`node_modules` 与 `.next` 使用匿名卷�
 
 常见错误码：`UNAUTHENTICATED`(401)、`FORBIDDEN`(403)、`NOT_FOUND`(404)、`VALIDATION_FAILED`(400)、`LIMIT_EXCEEDED`(413)、`REV_REQUIRED`(400)、`REV_CONFLICT`(409)、`CATEGORY_NAME_TAKEN`(409)、`CATEGORY_NOT_EMPTY`(409)、`EMAIL_TAKEN`(409)、`INVALID_CREDENTIALS`(401)。
 
-| 方法   | 路径                                      | 权限                  | 说明                                                                       |
-| ------ | ----------------------------------------- | --------------------- | -------------------------------------------------------------------------- |
-| POST   | `/api/v1/auth/register`                   | 公开                  | 注册并创建租户；`201`，设置会话 cookie                                     |
-| POST   | `/api/v1/auth/login`                      | 公开                  | 登录；返回 `{ user, workspaces, redirectTo }` 并设置 cookie                |
-| POST   | `/api/v1/auth/logout`                     | 登录                  | `204`，清除会话 cookie                                                     |
-| GET    | `/api/v1/me`                              | 登录                  | 当前用户、工作区列表、偏好                                                 |
-| PATCH  | `/api/v1/me`                              | 登录                  | 修改昵称等资料                                                             |
-| POST   | `/api/v1/me/password`                     | 登录                  | 校验当前密码后改密；`204`                                                  |
-| GET    | `/api/v1/workspaces`                      | 登录                  | 当前用户的工作区列表                                                       |
-| POST   | `/api/v1/workspaces`                      | 登录                  | 新建工作区并成为 owner                                                     |
-| GET    | `/api/v1/workspaces/:id`                  | 成员                  | 工作区详情与成员数                                                         |
-| PATCH  | `/api/v1/workspaces/:id`                  | owner                 | 改名、默认分类等设置                                                       |
-| GET    | `/api/v1/categories`                      | 成员（`workspaceId`） | 分类树                                                                     |
-| POST   | `/api/v1/categories`                      | owner / editor        | 新建分类；最多 3 层                                                        |
-| PATCH  | `/api/v1/categories/:id`                  | owner / editor        | 改名或移动；重名/成环返回 409/400                                          |
-| DELETE | `/api/v1/categories/:id`                  | owner / editor        | `strategy=reparent\|archive`；非空且无策略 → 409                           |
-| GET    | `/api/v1/prompts`                         | 成员（`workspaceId`） | 列表、搜索、分类过滤、游标分页                                             |
-| POST   | `/api/v1/prompts`                         | owner / editor        | 新建模板（`blocks` 或 `rawTemplate`）                                      |
-| GET    | `/api/v1/prompts/:id`                     | 成员                  | 模板详情                                                                   |
-| PATCH  | `/api/v1/prompts/:id`                     | owner / editor        | 必须带 `rev`；不匹配 → `409 REV_CONFLICT`                                  |
-| DELETE | `/api/v1/prompts/:id`                     | owner / editor        | 软删除；`204`                                                              |
-| POST   | `/api/v1/prompts/:id/compile`             | 成员                  | 返回 `compiledText`、`missing`、`charCount`、`warnings`                    |
-| POST   | `/api/v1/prompts/:id/copies`              | 成员                  | 存档并复制：201 新建版本 / 200 去重计数；`rev` 过期 409；20 次/分钟限流    |
-| POST   | `/api/v1/prompts/:id/duplicate`           | owner / editor        | 复制模板（可选 blocks/rawTemplate/title 覆盖，供冲突「另存副本」）         |
-| GET    | `/api/v1/prompts/:id/versions`            | 成员                  | 版本摘要列表（游标分页，`useCount`、不含 `compiledText/values`）           |
-| GET    | `/api/v1/prompts/:id/versions/:versionId` | 成员                  | 单版本只读快照（blocks + values + compiledText + contentHash）；无 restore |
-| DELETE | `/api/v1/prompts/:id/versions/:versionId` | owner / editor        | 软删除快照；版本号永不复用                                                 |
+| 方法   | 路径                                      | 权限                  | 说明                                                                                                   |
+| ------ | ----------------------------------------- | --------------------- | ------------------------------------------------------------------------------------------------------ |
+| POST   | `/api/v1/auth/register`                   | 公开                  | 注册并创建租户；`201`，设置会话 cookie                                                                 |
+| POST   | `/api/v1/auth/login`                      | 公开                  | 登录；返回 `{ user, workspaces, redirectTo }` 并设置 cookie                                            |
+| POST   | `/api/v1/auth/logout`                     | 登录                  | `204`，清除会话 cookie                                                                                 |
+| GET    | `/api/v1/me`                              | 登录                  | 当前用户、工作区列表、偏好                                                                             |
+| PATCH  | `/api/v1/me`                              | 登录                  | 修改昵称等资料                                                                                         |
+| POST   | `/api/v1/me/password`                     | 登录                  | 校验当前密码后改密；`204`                                                                              |
+| GET    | `/api/v1/workspaces`                      | 登录                  | 当前用户的工作区列表                                                                                   |
+| POST   | `/api/v1/workspaces`                      | 登录                  | 新建工作区并成为 owner                                                                                 |
+| GET    | `/api/v1/workspaces/:id`                  | 成员                  | 工作区详情与成员数                                                                                     |
+| PATCH  | `/api/v1/workspaces/:id`                  | owner                 | 改名、默认分类等设置                                                                                   |
+| GET    | `/api/v1/categories`                      | 成员（`workspaceId`） | 分类树                                                                                                 |
+| POST   | `/api/v1/categories`                      | owner / editor        | 新建分类；最多 3 层                                                                                    |
+| PATCH  | `/api/v1/categories/:id`                  | owner / editor        | 改名或移动；重名/成环返回 409/400                                                                      |
+| POST   | `/api/v1/categories/reorder`              | owner / editor        | 同父级全量有序重排（`orderedIds` 需恰好覆盖该父级全部分类）；批量写 `sortOrder`                        |
+| DELETE | `/api/v1/categories/:id`                  | owner / editor        | `strategy=reparent\|archive`；非空且无策略 → 409                                                       |
+| GET    | `/api/v1/prompts`                         | 成员（`workspaceId`） | 列表、搜索、分类过滤、游标分页                                                                         |
+| POST   | `/api/v1/prompts`                         | owner / editor        | 新建模板（`blocks` 或 `rawTemplate`）                                                                  |
+| GET    | `/api/v1/prompts/:id`                     | 成员                  | 模板详情                                                                                               |
+| PATCH  | `/api/v1/prompts/:id`                     | owner / editor        | 必须带 `rev`；不匹配 → `409 REV_CONFLICT`；换分类时追加目标分类 sortOrder 末尾                         |
+| POST   | `/api/v1/prompts/reorder`                 | owner / editor        | 同分类全量有序重排（`orderedIds` 需恰好覆盖该分类全部模板）；只写 `sortOrder`                          |
+| DELETE | `/api/v1/prompts/:id`                     | owner / editor        | 软删除；`204`                                                                                          |
+| POST   | `/api/v1/prompts/:id/compile`             | 成员                  | 返回 `compiledText`、`missing`、`charCount`、`warnings`                                                |
+| POST   | `/api/v1/prompts/:id/copies`              | 成员                  | 存档并复制：201 新建版本 / 200 去重计数；`rev` 过期 409；20 次/分钟限流                                |
+| POST   | `/api/v1/prompts/:id/duplicate`           | owner / editor        | 复制模板（可选 blocks/rawTemplate/title 覆盖，供冲突「另存副本」）                                     |
+| GET    | `/api/v1/prompts/:id/versions`            | 成员                  | 版本摘要列表（游标分页，`useCount`、不含 `compiledText/values`）                                       |
+| GET    | `/api/v1/prompts/:id/versions/:versionId` | 成员                  | 单版本快照（blocks + values + compiledText + contentHash；含 `rev`）                                   |
+| PATCH  | `/api/v1/prompts/:id/versions/:versionId` | owner / editor        | 编辑快照 blocks/values（`rev` 乐观锁）；重算 compiledText/contentHash；不触碰模板/latest，不产生新版本 |
+| DELETE | `/api/v1/prompts/:id/versions/:versionId` | owner / editor        | 软删除快照；版本号永不复用                                                                             |
 
 说明：
 
 - 所有查询都带 `workspaceId`；关联 id 必须属于同一工作区，否则 404。
 - 列表使用游标分页：响应 `{ items, nextCursor }`，非法游标返回 `400`。
 - 模板保存同时维护有序 `blocks` 与 `rawTemplate` 镜像，重复占位符共享同一值，未知 key 产生 warning。
-- 版本只读：`GET /versions/:versionId` 返回快照供第 3 列预览；系统不提供恢复/回写模板接口；`DELETE` 仅软删除（`deletedAt`），`versionNo` 不复用。
+- 版本快照：`GET /versions/:versionId` 返回快照供第 3 列预览；2026-12-22 起 owner/editor 可用 `PATCH /versions/:versionId` 编辑该快照（不提供恢复/回写模板接口）；`DELETE` 仅软删除（`deletedAt`），`versionNo` 不复用。
 - 复制去重与限流：`contentHash = sha256(normalize(compiledText))`（仅 CRLF→LF 与首尾 trim，不做 Unicode 归一化）；`CopyEvent` 只由 `POST /copies` 写入（「仅复制」不触网）；`clientRequestId` 在同一模板内唯一，outbox 重试回放首次结果不重复计数。
 
 ## 环境变量
@@ -490,6 +493,74 @@ PLAN 在 1280–1439 指定 `216 + 320 + ≥520 + 320`，再加三根 1px 竖线
 - 生产构建在 `/tmp` 副本执行成功（沙箱挂载盘无法清理 `.next`）：Next.js 15.5.31 输出工作台 First Load JS **180 kB**（按 manifest 逐文件 gzip -9 实测合计 **179.4 kB**，≤180 kB 预算）；新增 `/settings/appearance` 118 kB、`/settings/profile` 107 kB、`/w/[slug]/settings` 111 kB。
 - 用生产构建 + 临时 `mongodb-memory-server` 做真实 HTTP 烟测（全部通过）：`/api/health` 200 → 注册 201 → 新用户 `GET /api/v1/prompts` 返回 6 条内置模板 → 工作台 SSR 200 → `/settings/appearance`、`/settings/profile`、`/w/[slug]/settings` SSR 200 → `PATCH /me {theme:'dark', bodySize:16}` 200 且 `GET /me` 偏好更新 → 对内置「周报生成」`POST /copies` 201 生成 V1、同内容再次提交 200 去重 `copyCount=2` → 停止 Mongo 后 `/api/health` 返回 **503** `{"status":"degraded","db":"down"}`。
 - 未引入 Playwright/Lighthouse 依赖，真实浏览器像素、剪贴板手势、Lighthouse 分数、Docker/nginx/TLS 实际启动与 `mongodump`/`mongorestore` 演练未实测（沙箱无 docker/nginx/Chrome/mongodump），未编造分数；对应本地命令已写入 RUNBOOK 与验收表。
+
+## 2026-12-22 优化（10 项需求）
+
+> 本节为最新实现说明，覆盖此前 M3 中与本次需求冲突的描述（尤其是 Q-06「版本只读预览」现改为可编辑并保存快照）。
+
+### 1. 第 1 列分类拖拽排序
+
+- 新增 `POST /api/v1/categories/reorder`（`lib/services/categories.ts#reorderCategories` + `app/api/v1/categories/reorder/route.ts`）：owner/editor 提交 `{ workspaceId, parentId, orderedIds }`；`orderedIds` 必须去重且恰好覆盖该父级全部未删除分类（否则 400），父级/工作区不属于当前租户一律 404，viewer 403；事务式 `bulkWrite` 写 `sortOrder=(i+1)*100` 并刷新 `updatedAt`。
+- UI：`CategoryTree` 开启 HTML5 拖拽（仅同父级兄弟可放置，跨父级仍走「移动到…」），`data-drop=before|after` 显示 2px accent 细线；`CategoryRail` 先乐观重排 `['categories', workspaceId]` 缓存，失败回滚快照并 toast+失效重取；拖拽期间忽略并发重排。键盘新增 `Alt+↑/↓` 重排同父级兄弟（菜单原有上移/下移复用同一批量接口）。
+- 纯函数：`lib/workbench/reorder.ts`（`computeDropOrder` / `computeMoveOrder` / `applyCategoryOrderToTree`）。
+
+### 2. 第 2 列模板手动排序、拖拽、复制与删除
+
+- 模型：`PromptTemplate` 新增 `sortOrder`（默认 0）与索引 `prompttemplates_workspace_category_sort`（`db:indexes` 已同步，需执行一次 `npm run db:indexes` 创建新索引）。
+- 排序：列表查询 `sort` 新增 `manual`（`SORT_ORDER.manual='asc'`，按 `sortOrder asc, _id asc`，游标分页支持）；默认仍是 `updatedAt desc`，`updatedAt/copyCount/title` 行为不变；排序菜单新增「手动排序」选项。新建/复制模板与跨分类移动时 `sortOrder = 当前分类最大 sortOrder + 100`（追加末尾）；历史模板缺省 `sortOrder=0`，无需数据迁移，手动模式下按 0 在前、`_id` 决定同值顺序。
+- 新增 `POST /api/v1/prompts/reorder`（`lib/services/prompts.ts#reorderPrompts`）：与分类重排同样要求 `orderedIds` 恰覆盖该分类全部未删除模板；只写 `sortOrder`（**不改 `rev`/`updatedAt`**，避免影响乐观锁与「最近更新」排序）；跨租户/不存在分类 404，viewer 403。
+- UI：仅当「手动排序 + 仅当前分类 + 非搜索 + 已加载全部分页（无 nextCursor）+ editor+」时启用拖拽；拖拽乐观重排缓存（`lib/workbench/reorder-client.ts` 动态 chunk），失败回滚 + toast；切到其它排序方式不显示拖拽。
+- 模板行菜单（`TemplateRow` 的 `⋯` 与右键菜单共用）：编辑信息 / 复制模板 / 删除模板。复制调用既有 `POST /api/v1/prompts/:id/duplicate`，成功后 toast「已复制为…」、写入详情/空版本缓存、失效列表与分类计数并选中新模板，因此新副本会出现在列表中。删除复用既有 DELETE 与乐观移除逻辑。
+
+### 3. 「编辑模板信息」标签 chip 输入
+
+- 新增 `components/ui/tag-input.tsx` 与 `lib/workbench/tags.ts`：输入文字后按 `Tab`（或 Enter、中英文逗号）生成 `#tag` chip 并清空输入框；输入为空时 `Tab` 不拦截（正常移动焦点）；空输入 `Backspace` 删除最后一个标签；chip 上 `×` 可删除。
+- 去重（忽略 `#` 前缀与首尾空白）、单个标签 ≤16 字、最多 8 个沿用 schema 常量，超限给出中文提示并保留输入；提交时会把尚未按 Tab 的合法文本并入标签。
+
+### 4. 编辑弹窗紧凑排版与自定义分类下拉
+
+- `components/ui/category-select.tsx`：纸色 + 1px 线 + 2px 圆角的 `combobox/listbox` 自定义下拉（不使用原生 `<select>`）；键盘 ↑↓ 移动、Enter 选择、Esc 关闭（不关闭外层弹窗）、Home/End、Tab 关闭并移动焦点；点击外部关闭；当前项带勾选标记与 `aria-selected`。
+- 新建模板弹窗与编辑模板信息弹窗的分类字段均改用该组件；`form--compact` + `.modal-body:has(.form--compact)` 收紧字段间距、输入高度、textarea 最小高度与底部间距。
+
+### 5. 第 3 列行内编辑（取代 CodeMirror 源码编辑器）
+
+- 编辑模式改为与填写态相同的版式（`components/workbench/inline-editor.tsx`）：
+  - 固定文字带下划实线可编辑指示；点击（或聚焦后 Enter/Space）就地出现 `AutoSizeTextarea`；失去焦点、Enter（Shift+Enter 换行）或 600ms 防抖自动保存（`PATCH` 带 `rev`）；Esc 撤销本次文字改动并 flush；失焦/Enter 会立即 `flush` 而不是只等防抖。
+  - 每个空位右侧显示 `⋯` 按钮（`aria-label="<label> 空位设置"`），打开 `BlankSettingsPanel`（`components/workbench/blank-settings-panel.tsx`）：名称（label）、提示（hint）、输入类型（单行/多行/下拉，select 时含选项）；**不包含「必填」项**。点击外部或 Esc 关闭并把焦点还给触发按钮。
+  - 编辑模式关闭时恢复原填写态：固定文字只读，仅空位可填值。
+- **必填移除与兼容**：`required` 字段继续保留在 Mongoose 模型、zod schema 与 `blocks` DTO 中（旧数据与 API 兼容），但 UI 不再显示，`lib/prompt/compile.ts` 不再把缺失写入 `missing`（恒为 `[]`，字段保留），`POST /copies` 因此不再因未填空位返回 400；客户端保存时显式写 `required:false` 并在 `sanitizeBlocksForSave` 中兜底。`FillDocument`/只读渲染去掉 ` *` 与 `aria-required`；必填相关旧测试按新语义调整（旧数据含 `required:true` 仍可正常读写与编译）。
+- **依赖移除**：删除 `components/workbench/source-editor.tsx`、`blank-popover.tsx`、`blank-checklist.tsx`、`lib/prompt/tokens.ts`、`tests/unit/source-editor.test.tsx`；从 `package.json`/`package-lock.json` 移除 `@codemirror/commands|state|view`。`use-prompt-editor.ts` 改为以 `blocks` 为草稿主数据（无 `rawTemplate` 源码状态），保留 600ms 防抖、网络退避重试、409 冲突横幅、另存副本（携带本地 blocks）、⌘S/⌘E/⌘Enter/⌘Shift+Enter 快捷键。
+- 新增 `components/workbench/auto-size-textarea.tsx` 与 `lib/workbench/autosize.ts`：编辑框随文字长度自动扩宽，达到上限后换行并自动增高，在文档流中占位（不使用绝对定位），空位输入与固定文字编辑框一致；浏览器中通过隐藏镜像元素实测字体宽度，jsdom 回退到纯函数估算。
+
+### 6. 操作条按钮收紧
+
+- `.action-bar .btn-line` / `.btn-pill` 高度 40→32px、padding 0 14px、字号 14→13px、最小宽度收紧（胶囊圆角保留），操作条 padding 24→20px、间距 12→8px；同一 `action-bar` 内的版本预览操作按钮同步收紧。
+
+### 7. 第 4 列版本列紧凑化、标题提示与悬停预览
+
+- 版本行高 72→56px、padding 8/12→6/12、gap 4→2，删除按钮位置与占位同步收紧；版本列表不再渲染「复制后会在这里留下第一条快照。」空态段落，改为列头「版本」标题的可访问 tooltip（`role=tooltip`、`tabIndex=0`、`:hover/:focus-within` 显示，`aria-describedby` 关联）。
+- 悬停/聚焦版本行 350ms 后由动态 chunk（`VersionHoverLayer`）按需 `GET /versions/:versionId` 并弹出纯文字 `compiledText` 浮层（固定定位、`pointer-events:none`、不获取焦点、不产生写请求、不遮挡点击；Esc 关闭；离开行即关闭；GET 结果缓存 60s）。
+- 注意：浮层不拦截鼠标，因此浮层显示时指针离开版本行会触发关闭；如需停留查看较长文本可在版本预览中打开快照。
+
+### 8. 版本快照可编辑并保存（覆盖 Q-06）
+
+- 服务端 `PATCH /api/v1/prompts/:id/versions/:versionId`（`lib/services/versions.ts#patchVersionForMember` + 路由 PATCH）：owner/editor；校验模板/版本归属与软删除（跨租户/不存在/已删除 404），viewer 403，未登录 401；schema 校验 `{ rev, blocks, values? }`；重算 `compiledText`、`contentHash = sha256(normalize(compiledText))`、`charCount`，编译文本超过 65,536 字符 → `413 LIMIT_EXCEEDED`，blocks/空位数量沿用 200/50 上限。
+- **并发保护**：`PromptVersion` 新增 `rev`（从 1 开始，仅编辑快照时 +1）与 `updatedAt`（首次为 null）；PATCH 以 `rev` 做乐观锁，不匹配 → `409 REV_CONFLICT` 不写库；兼容 2026-12-22 之前没有 `rev` 字段的历史快照（按 rev=1 匹配 `{rev:1}` 或字段不存在，随后写入 rev=2）。
+- **语义**：只修改该历史快照本身；不修改模板/latest 的 `blocks`、`rawTemplate`、`rev`、`lastVersionNo`、`copyCount`，不产生新版本，不写 `CopyEvent`；版本号不变。
+- **对去重的影响**：`POST /copies` 总是与「最新未删除版本（versionNo 最大）」的 `contentHash` 比较。若被编辑的快照正是最新版本，其 `contentHash` 变化会改变后续复制的去重比较基准（例如最新 V1 被编辑为与某组 values 相同的内容，则后续相同内容命中 `deduped:true` 且不新增版本；原内容则会新建 V2）；若编辑的是较旧版本，不影响最新版本的去重判断。编辑不会回写 `useCount`/`CopyEvent` 历史。
+- UI：`VersionPreview` 只读态提供「编辑快照」；进入后以 `InlineEditor` 编辑 blocks/values（空位同样支持「⋯」设置面板，无必填），底部为「取消编辑 / 保存快照」并显示「编辑中 / 未保存」；保存调用 PATCH 并更新详情缓存、失效版本列表，toast「已保存 V{n} 快照」后回到只读态；取消/返回 latest/Esc 在有未保存修改时弹出 `放弃未保存的快照修改？` 确认（继续编辑 / 放弃修改）；viewer 不显示编辑快照按钮。原有「复制此快照文本」保留（仅写剪贴板）。
+
+### 9. 第 3 列顶部按钮迁移与模板行右键菜单
+
+- 第 3 列标题区不再渲染「编辑信息」「删除」按钮；动作统一迁至第 2 列模板行的 `⋯` 下拉与右键菜单（编辑信息 / 复制模板 / 删除模板），Radix ContextMenu 阻止浏览器默认菜单并处理视口边缘碰撞；菜单键盘可达（Enter/Space/方向键/Esc）。viewer 不显示菜单与拖拽。
+
+### 10. 首屏 JS 预算与验证
+
+- 编辑/弹窗/版本预览等仍为动态 chunk；为抵消新增行内编辑/排序的静态代码，把首屏填写态拆为轻量 `StaticFillDocument`（含交互的 `FillDocument`/`InlineEditor` 留在 `editor-body` 异步 chunk），并把 `reorder` 纯函数、`reorder-client`、`duplicate-client`、`version-hover-preview` 均改为按需动态 import。
+- 生产构建（`/tmp` 副本）成功：Next 报告工作台 First Load JS **180 kB**；按 Next `getJsPageSizeInKb` 实测 **179,977 字节（179.98 kB 十进制 / 175.76 KiB）**，≤180 kB 预算。
+- 测试：`tests/unit/m5-ui.test.tsx`（TagInput Tab/Backspace/限额、自定义下拉键盘与外部点击、TemplateRow ⋯ 菜单与右键菜单、CategoryTree 拖拽/Alt 键盘、CategoryRail 乐观更新与失败回滚、TemplateList 手动拖拽与复制、AutoSizeTextarea）、`tests/unit/m5-version.test.tsx`（版本悬停预览延迟/GET/Esc/不抢焦点、快照编辑保存 PATCH、未保存确认、viewer 只读、第 3 列按钮移除）、`tests/unit/reorder-tags-autosize.test.ts`、`tests/unit/m3-prompt.test.ts`（必填移除后的规范化）、`tests/integration/reorder-versions.test.ts`（分类/模板 reorder 租户隔离与校验、sort=manual 持久化/游标、sortOrder 不改 rev/updatedAt、版本 PATCH 权限/并发/重算/限额/旧快照兼容/去重影响）。
+- 总计 **256** 个测试全部通过（单元/组件 198 + 集成 58）；`typecheck`、`lint`、`format:check` 全绿。
+- 验证限制：沙箱无 Playwright/真实浏览器，拖拽（HTML5 DnD）与右键菜单通过 jsdom 事件 + 纯函数单测验证（未做真实浏览器像素/手势实测）；`next build` 在 /tmp 副本执行；真实浏览器拖拽体验与深浅色视觉请在本机 `npm run dev` 复核。
 
 ## 后续可选增强
 
