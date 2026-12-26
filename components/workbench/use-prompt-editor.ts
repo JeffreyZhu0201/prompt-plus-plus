@@ -8,6 +8,14 @@ import { ApiClientError, apiErrorMessage } from '@/lib/api/client';
 import type { BlankSettingsPatch } from '@/components/workbench/blank-settings-panel';
 import { LIMITS } from '@/lib/limits';
 import { render } from '@/lib/prompt/blocks';
+import {
+  createInsertBlock,
+  insertBlockAt,
+  removeBlockById,
+  resolveInsertIndex,
+  type InsertAnchor,
+  type InsertBlockKind,
+} from '@/lib/workbench/block-ops';
 import { fetchPrompt, patchCachedPrompt, promptQueryOptions } from '@/lib/query/client';
 import { duplicatePromptRemote, patchPromptRemote } from '@/lib/workbench/copy-client';
 import type { FlushOutcome } from '@/lib/workbench/copy-actions';
@@ -137,6 +145,8 @@ export type PromptEditorApi = {
   toggleEditMode: () => Promise<void>;
   updateTextBlock: (blockId: string, text: string) => void;
   updateBlankMeta: (key: string, patch: BlankMetaPatch) => void;
+  insertBlock: (anchor: InsertAnchor, kind: InsertBlockKind) => string | null;
+  removeBlock: (blockId: string) => void;
   setValue: (key: string, value: string) => void;
   flush: () => Promise<FlushOutcome>;
   loadLatest: () => Promise<boolean>;
@@ -459,6 +469,38 @@ export function usePromptEditor({
     [applyBlocks],
   );
 
+  const insertBlock = useCallback(
+    (anchor: InsertAnchor, kind: InsertBlockKind): string | null => {
+      if (!canEditRef.current) return null;
+      const current = blocksRef.current;
+      if (current.length >= LIMITS.blocks) {
+        pushToast(`Block 数量已达 ${LIMITS.blocks} 个上限`, 'error');
+        return null;
+      }
+      if (
+        kind === 'blank' &&
+        current.filter((block) => block.type === 'blank').length >= LIMITS.blanks
+      ) {
+        pushToast(`空位数量已达 ${LIMITS.blanks} 个上限`, 'error');
+        return null;
+      }
+      const id = makeClientBlockId();
+      const created = createInsertBlock(kind, id, current);
+      const at = resolveInsertIndex(current, anchor);
+      applyBlocks((blocks) => insertBlockAt(blocks, at, created));
+      return id;
+    },
+    [applyBlocks],
+  );
+
+  const removeBlock = useCallback(
+    (blockId: string) => {
+      if (!blocksRef.current.some((block) => block.id === blockId)) return;
+      applyBlocks((blocks) => removeBlockById(blocks, blockId));
+    },
+    [applyBlocks],
+  );
+
   const setValue = useCallback(
     (key: string, value: string) => {
       const currentPrompt = promptRef.current;
@@ -601,6 +643,8 @@ export function usePromptEditor({
     toggleEditMode,
     updateTextBlock,
     updateBlankMeta,
+    insertBlock,
+    removeBlock,
     setValue,
     flush,
     loadLatest,

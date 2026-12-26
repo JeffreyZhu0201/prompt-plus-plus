@@ -4369,3 +4369,161 @@ button {
   color: var(--ink-400);
   font-family: var(--font-sans);
 }
+
+/* ============================================================
+   第 3 列公共 block 类型与块间插入（2026-12-26）
+   ============================================================ */
+
+.block {
+  box-sizing: border-box;
+  max-width: 100%;
+  min-width: 0;
+}
+
+.block--text {
+  display: inline;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.block--short,
+.block--select {
+  display: inline-flex;
+  align-items: flex-start;
+  gap: 2px;
+  max-width: 100%;
+  vertical-align: top;
+}
+
+.block--long {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+  max-width: 100%;
+}
+
+.block--short > .auto-size,
+.block--select > .auto-size {
+  min-width: 0;
+}
+
+.block--short > .blank-menu-btn,
+.block--select > .blank-menu-btn {
+  margin-top: 4px;
+}
+
+/* 自动尺寸包裹层：贴顶对齐，避免切换编辑态时基线跳动 */
+.auto-size {
+  display: inline-block;
+  max-width: 100%;
+  line-height: 0;
+  vertical-align: top;
+}
+
+.auto-size--block {
+  display: block;
+  width: 100%;
+}
+
+.auto-size__field {
+  display: block;
+  max-width: 100%;
+  margin: 0;
+  overflow: hidden;
+  resize: none;
+  vertical-align: top;
+}
+
+/* 固定文字块：可点击编辑的下划线触发态与就地编辑态共享同一盒模型 */
+.editor-text-editable {
+  display: inline-block;
+  box-sizing: border-box;
+  min-height: var(--type-lead-line);
+  max-width: min(100%, 520px);
+  padding: 0 2px;
+  border: 0;
+  border-radius: var(--radius-xs);
+  box-shadow: inset 0 -1px 0 var(--line-strong);
+  line-height: var(--type-lead-line);
+  overflow-wrap: anywhere;
+  vertical-align: top;
+  white-space: pre-wrap;
+  cursor: text;
+  transition:
+    background-color var(--dur-1) var(--ease),
+    box-shadow var(--dur-1) var(--ease);
+}
+
+.editor-text-editable:hover {
+  background: var(--paper-050);
+  box-shadow: inset 0 -1px 0 var(--ink-500);
+}
+
+.editor-text-editable:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.editor-inline-input {
+  display: block;
+  padding: 0 2px;
+  border: 0;
+  border-radius: var(--radius-xs);
+  background: var(--paper-050);
+  box-shadow: inset 0 -1px 0 var(--accent-500);
+  color: var(--ink-900);
+  font-family: var(--font-serif);
+  font-size: var(--type-lead-size);
+  line-height: var(--type-lead-line);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  caret-color: var(--accent-600);
+  transition: background-color var(--dur-1) var(--ease);
+}
+
+.editor-inline-input:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
+}
+
+/* 行内空位悬停反馈 */
+.inline-editor .block--short:hover .blank-inline--auto,
+.inline-editor .block--select:hover .blank-select {
+  background: var(--paper-050);
+}
+
+/* 块间插入按钮（每块前后各一个边界） */
+.block-insert {
+  display: inline-flex;
+  width: 16px;
+  height: 20px;
+  align-items: center;
+  justify-content: center;
+  margin: 4px 1px 0;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: var(--radius-xs);
+  background: transparent;
+  color: var(--ink-500);
+  line-height: 0;
+  vertical-align: top;
+  cursor: pointer;
+  transition:
+    color var(--dur-1) var(--ease),
+    background-color var(--dur-1) var(--ease),
+    border-color var(--dur-1) var(--ease);
+}
+
+.block-insert:hover,
+.block-insert[data-state='open'] {
+  border-color: var(--line);
+  background: var(--paper-100);
+  color: var(--ink-900);
+}
+
+.block-insert:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
+  color: var(--ink-900);
+}

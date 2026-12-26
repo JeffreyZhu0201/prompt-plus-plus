@@ -2,6 +2,7 @@
 
 import { useEffect } from 'react';
 
+import { Block } from '@/components/workbench/block';
 import type { PromptDetail } from '@/lib/workbench/types';
 import { useWorkbenchStore } from '@/stores/workbench-store';
 
@@ -39,14 +40,14 @@ export function StaticFillDocument({ prompt, userId }: StaticFillDocumentProps) 
   }
 
   return (
-    <div className="editor-text editor-flow">
+    <div className="editor-text editor-flow" data-auto-size-container>
       {prompt.blocks.map((block, index) => {
         const key = block.id ?? `${block.type}-${index}`;
         if (block.type === 'text') {
           return (
-            <span key={key} className="editor-flow__text">
+            <Block key={key} kind="text" blockId={key} className="editor-flow__text">
               {block.text}
-            </span>
+            </Block>
           );
         }
         const value = Object.hasOwn(draft, block.key)
@@ -55,7 +56,7 @@ export function StaticFillDocument({ prompt, userId }: StaticFillDocumentProps) 
 
         if (block.input === 'long') {
           return (
-            <div key={key} className="blank-block">
+            <Block key={key} kind="long" blockId={key} className="blank-block">
               <label className="blank-block__label" htmlFor={`blank-${key}`}>
                 {block.label}
               </label>
@@ -71,52 +72,56 @@ export function StaticFillDocument({ prompt, userId }: StaticFillDocumentProps) 
                   setDraftValue(prompt.id, userId, block.key, event.target.value)
                 }
               />
-            </div>
+            </Block>
           );
         }
 
         if (block.input === 'select') {
           return (
-            <select
-              key={key}
-              className="blank-inline blank-select"
+            <Block key={key} kind="select" blockId={key}>
+              <select
+                className="blank-inline blank-select"
 
-              aria-label={block.label}
-              value={value}
-              onChange={(event) => setDraftValue(prompt.id, userId, block.key, event.target.value)}
-            >
-              <option value="">{block.label}</option>
-              {(block.options ?? []).map((option) => (
-                <option key={option} value={option}>
-                  {option}
-                </option>
-              ))}
-            </select>
+                aria-label={block.label}
+                value={value}
+                onChange={(event) =>
+                  setDraftValue(prompt.id, userId, block.key, event.target.value)
+                }
+              >
+                <option value="">{block.label}</option>
+                {(block.options ?? []).map((option) => (
+                  <option key={option} value={option}>
+                    {option}
+                  </option>
+                ))}
+              </select>
+            </Block>
           );
         }
 
         return (
-          <input
-            key={key}
-            type="text"
-            className="blank-inline blank-input"
+          <Block key={key} kind="short" blockId={key}>
+            <input
+              type="text"
+              className="blank-inline blank-input"
 
-            style={{
-              width: Math.min(
-                320,
-                Math.max(
-                  96,
-                  (Math.max(Array.from(value).length, Array.from(block.label).length) + 2) * 14 +
-                    24,
+              style={{
+                width: Math.min(
+                  320,
+                  Math.max(
+                    96,
+                    (Math.max(Array.from(value).length, Array.from(block.label).length) + 2) * 14 +
+                      24,
+                  ),
                 ),
-              ),
-            }}
-            aria-label={block.label}
-            placeholder={block.label}
-            value={value}
-            maxLength={block.maxLength}
-            onChange={(event) => setDraftValue(prompt.id, userId, block.key, event.target.value)}
-          />
+              }}
+              aria-label={block.label}
+              placeholder={block.label}
+              value={value}
+              maxLength={block.maxLength}
+              onChange={(event) => setDraftValue(prompt.id, userId, block.key, event.target.value)}
+            />
+          </Block>
         );
       })}
     </div>
