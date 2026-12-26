@@ -11,8 +11,8 @@ updates:
     open-pull-requests-limit: 5
     versioning-strategy: increase
     commit-message:
-      prefix: 'chore(deps)'
-      prefix-development: 'chore(deps-dev)'
+      prefix: 'chore'
+      prefix-development: 'chore'
       include: scope
     labels:
       - dependencies
@@ -46,6 +46,19 @@ updates:
       - dependency-name: eslint-config-next
         update-types:
           - version-update:semver-major
+      # 以下主版本与当前 Next.js 15 / Node 20 运行环境不兼容，升级需单独迁移
+      - dependency-name: eslint
+        update-types:
+          - version-update:semver-major
+      - dependency-name: mongoose
+        update-types:
+          - version-update:semver-major
+      - dependency-name: mongodb-memory-server
+        update-types:
+          - version-update:semver-major
+      - dependency-name: jsdom
+        update-types:
+          - version-update:semver-major
 
   - package-ecosystem: github-actions
     directory: '/'
@@ -55,7 +68,7 @@ updates:
       time: '02:00'
       timezone: Asia/Shanghai
     commit-message:
-      prefix: 'ci(deps)'
+      prefix: 'ci'
       include: scope
     labels:
       - dependencies
@@ -69,8 +82,13 @@ updates:
       time: '02:00'
       timezone: Asia/Shanghai
     commit-message:
-      prefix: 'chore(deps)'
+      prefix: 'chore'
       include: scope
     labels:
       - dependencies
       - docker
+    ignore:
+      # Node 主版本需与 CI / 本地开发同步升级后再改镜像
+      - dependency-name: node
+        update-types:
+          - version-update:semver-major
