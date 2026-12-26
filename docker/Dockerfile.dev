@@ -1,5 +1,5 @@
 # 开发镜像：依赖装进镜像，源码由 compose bind mount（PLAN §8.5）
-FROM node:20-alpine
+FROM node:26-alpine
 
 RUN apk add --no-cache libc6-compat
 
