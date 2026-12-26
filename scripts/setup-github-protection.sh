@@ -2,7 +2,7 @@
 # 为仓库 main 分支配置 GitHub Ruleset（幂等）：
 #   - 禁止删除分支、禁止强推（non-fast-forward）、要求线性历史
 #   - 必须通过 Pull Request，只允许 Squash merge（0 个必需审批，适配单人维护）
-#   - 必须通过的 CI 状态检查
+#   - 必须通过的 CI 与 CodeQL 状态检查
 #
 # 用法：
 #   sh scripts/setup-github-protection.sh [owner/repo]
@@ -53,7 +53,8 @@ PAYLOAD="$(cat <<'JSON'
         "do_not_enforce_on_create": false,
         "required_status_checks": [
           { "context": "Typecheck, lint, format, test, build" },
-          { "context": "M1 end-to-end verification" }
+          { "context": "M1 end-to-end verification" },
+          { "context": "Analyze (javascript-typescript)" }
         ]
       }
     }
@@ -66,7 +67,7 @@ EXISTING_ID="$(gh api "repos/${REPO}/rulesets" --jq '.[] | select(.name == "prot
 
 if [ -n "${EXISTING_ID}" ]; then
   gh api --method PUT "repos/${REPO}/rulesets/${EXISTING_ID}" --input - <<<"${PAYLOAD}" >/dev/null
-  echo "已更新 Ruleset protect-main（${REPO}）。如尚未创建 CodeQL 工作流，可先等待其首次运行成功再把 Analyze (javascript-typescript) 加入 required_status_checks。"
+  echo "已更新 Ruleset protect-main（${REPO}）。"
 else
   gh api --method POST "repos/${REPO}/rulesets" --input - <<<"${PAYLOAD}" >/dev/null
   echo "已创建 Ruleset protect-main（${REPO}）。"
