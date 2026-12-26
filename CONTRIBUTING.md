@@ -94,16 +94,64 @@ Closes #42
 
    或使用 GitHub 网页创建。PR 会自动带上 [Pull Request 模板](.github/PULL_REQUEST_TEMPLATE.md)，请补齐变更摘要、验证方式与自查清单。
 
-4. 等待 CI 全部通过，并在 PR 中回应评审意见。至少满足以下必需检查（分支保护生效后强制）：
-   - `Typecheck, lint, format, test, build`
-   - `M1 end-to-end verification`（端到端验收）
-   - CodeQL 分析（建议等待通过，如仓库规则已启用则为必需）
+4. 等待 CI 全部通过，并在 PR 中回应评审意见。`main` 分支保护要求以下三个检查全部通过：
+   - `Typecheck, lint, format, test, build`（类型检查、Lint、格式、单测 / 集成测试、生产构建、compose 配置校验）
+   - `M1 end-to-end verification`（端到端验收：索引 / 迁移脚本幂等 + HTTP 主流程）
+   - `Analyze (javascript-typescript)`（CodeQL 安全扫描）
 5. 审查通过后使用 **Squash merge** 合并到 `main`，并删除分支。Squash 后提交信息沿用 PR 标题（Conventional Commits 格式）。
 6. 破坏性变更需在 PR 描述中写明迁移步骤，并更新文档与 `.env.example`（如新增环境变量）。
+7. 合并后切回 `main` 同步并确认 `main` 上的 CI / CodeQL 为绿色；若需要发布，按「发布流程」打 tag 并部署。
+
+### 端到端流程速查
+
+```bash
+# 0. 同步主干（本地有未推送提交时先 push 或确认归属）
+git switch main
+git fetch origin --prune
+git pull --ff-only
+git status -sb
+
+# 1. 创建短生命周期分支
+git switch -c feat/<slug>
+
+# 2. 开发与提交（小步提交，Conventional Commits）
+npm run test -- tests/unit/<file>   # 快速反馈，按需迭代
+npm run format
+git add <相关文件>
+git commit -m "feat(<scope>): <摘要>"
+
+# 3. 本地质量门禁（与 CI 对齐）
+npm run check && npm run format:check
+npm run build                        # 涉及路由 / 依赖 / 首屏 chunk 时必跑
+
+# 4. 推送并创建 PR
+git push -u origin feat/<slug>
+gh pr create --fill
+
+# 5. 等待必需检查通过（CI + CodeQL）；PR 落后于 main 时更新分支
+gh pr checks
+gh pr update-branch                  # 或本地 rebase 后 git push --force-with-lease
+
+# 6. Squash 合并并删除远端分支
+gh pr merge <number> --squash --delete-branch
+
+# 7. 合并后清理与确认
+git switch main && git pull --ff-only
+git branch -d feat/<slug>             # 若用 rebase，用 -D
+gh run list --branch main --limit 3
+```
+
+补充规则：
+
+- 一个 PR 只做一件事；不要把无关的重构、格式化或依赖升级混入功能 PR。
+- PR 合并前必须保持与最新 `main` 同步（Ruleset 的严格状态检查会阻止落后分支合入）。
+- 合并策略固定为 **Squash**，禁止 Merge commit 与 Rebase merge；PR 标题即最终提交信息，务必符合 Conventional Commits。
+- Dependabot 自动开的依赖 PR 同样走上述流程；major 版本升级需人工评估兼容性、跑完整门禁后再合并，不要直接合并红色 PR。
+- 修复线上紧急问题从最新 `main` 拉 `fix/<slug>` 分支，流程与功能开发一致；需要发布时打 patch 版本 tag。
 
 ### 维护者：启用分支保护
 
-仓库维护者可在本地运行一次以下脚本，为 `main` 启用 Ruleset（要求 PR、Squash 合并、线性历史、禁止强推 / 删除、必需 CI 检查）：
+仓库维护者可在本地运行一次以下脚本，为 `main` 启用 Ruleset（要求 PR、Squash 合并、线性历史、禁止强推 / 删除、必需 CI 与 CodeQL 检查）：
 
 ```bash
 gh auth status          # 需要 repo 管理权限
