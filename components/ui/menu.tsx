@@ -20,6 +20,7 @@ type MenuContentProps = {
   align?: 'start' | 'center' | 'end';
   side?: 'top' | 'right' | 'bottom' | 'left';
   className?: string;
+  onCloseAutoFocus?: (event: Event) => void;
 };
 
 export function DropdownContent({
@@ -27,6 +28,7 @@ export function DropdownContent({
   align = 'end',
   side = 'bottom',
   className,
+  onCloseAutoFocus,
 }: MenuContentProps) {
   return (
     <DropdownMenuPrimitive.Portal>
@@ -36,6 +38,7 @@ export function DropdownContent({
         side={side}
         sideOffset={4}
         collisionPadding={8}
+        onCloseAutoFocus={onCloseAutoFocus}
       >
         {children}
       </DropdownMenuPrimitive.Content>

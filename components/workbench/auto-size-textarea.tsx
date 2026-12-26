@@ -11,7 +11,11 @@ import {
 } from 'react';
 
 import { cn } from '@/lib/utils/cn';
-import { estimateAutoSize, type AutoSizeOptions } from '@/lib/workbench/autosize';
+import {
+  AUTO_SIZE_DEFAULTS,
+  estimateAutoSize,
+  type AutoSizeOptions,
+} from '@/lib/workbench/autosize';
 
 export type AutoSizeTextareaProps = {
   value: string;
@@ -32,6 +36,8 @@ export type AutoSizeTextareaProps = {
   dataBlankKey?: string;
   rows?: number;
   sizeOptions?: AutoSizeOptions;
+  /** 激活瞬间的实测尺寸（例如点击固定文字时触发元素的宽度），避免首帧跳动。 */
+  initialSize?: { width?: number; height?: number } | null;
   style?: CSSProperties;
   onBlur?: () => void;
   onKeyDown?: (event: KeyboardEvent<HTMLTextAreaElement>) => void;
@@ -39,10 +45,12 @@ export type AutoSizeTextareaProps = {
 };
 
 /**
- * 行内自动尺寸编辑器（2026-12-22 优化 / 需求 6）：
+ * 行内自动尺寸编辑器（2026-12-22 优化 / 2026-12-26 尺寸与抖动修正）：
  * - 始终在文档流中占据真实宽高，不使用绝对定位覆盖相邻文字；
- * - 宽度随最长行增长，达到上限后自动换行；高度随视觉行数增高；
- * - 浏览器中通过隐藏镜像元素实测字体宽度，无法测量（jsdom）时使用纯函数估算。
+ * - 宽度随最长行增长（空值按 placeholder 估算），到达容器可用宽度后换行并增加高度；
+ * - 可用宽度取自最近的 `[data-auto-size-container]`，并为块内「⋯」按钮预留宽度；
+ * - 浏览器中通过隐藏镜像元素实测字体宽度，无法测量（jsdom）时使用纯函数估算；
+ * - 自动聚焦使用 `preventScroll`，避免点击编辑时页面滚动跳动。
  */
 export function AutoSizeTextarea({
   value,
@@ -62,6 +70,7 @@ export function AutoSizeTextarea({
   dataBlankKey,
   rows = 1,
   sizeOptions,
+  initialSize,
   style,
   onBlur,
   onKeyDown,
@@ -69,9 +78,18 @@ export function AutoSizeTextarea({
 }: AutoSizeTextareaProps) {
   const localRef = useRef<HTMLTextAreaElement | null>(null);
   const mirrorRef = useRef<HTMLSpanElement | null>(null);
-  const [size, setSize] = useState<{ width: number; height: number }>(() =>
-    estimateAutoSize(value, { lineHeight: 24, minHeight: 24, ...sizeOptions }),
-  );
+  const [size, setSize] = useState<{ width: number; height: number }>(() => {
+    const base = estimateAutoSize(value.length > 0 ? value : (placeholder ?? ''), {
+      lineHeight: 24,
+      minHeight: 24,
+      ...sizeOptions,
+    });
+    if (!initialSize) return base;
+    return {
+      width: initialSize.width ?? base.width,
+      height: initialSize.height ?? base.height,
+    };
+  });
 
   const assignRef = useCallback(
     (element: HTMLTextAreaElement | null) => {
@@ -86,65 +104,124 @@ export function AutoSizeTextarea({
 
   const measure = useCallback(() => {
     const element = localRef.current;
-    const mirror = mirrorRef.current;
+    if (!element) return;
     const options: AutoSizeOptions = { lineHeight: 24, minHeight: 24, ...sizeOptions };
+    const configuredMax = options.maxWidth ?? AUTO_SIZE_DEFAULTS.maxWidth;
 
-    if (element && typeof window !== 'undefined') {
+    if (typeof window === 'undefined') {
+      setSize(estimateAutoSize(value.length > 0 ? value : (placeholder ?? ''), options));
+      return;
+    }
+
+    /* —— 可用宽度：取自文档流容器，而不是随内容收缩的父级包裹层 —— */
+    let availableWidth = 0;
+    const container = element.closest<HTMLElement>('[data-auto-size-container]');
+    if (container) {
+      const containerStyle = window.getComputedStyle(container);
+      const padX =
+        (parseFloat(containerStyle.paddingLeft) || 0) +
+        (parseFloat(containerStyle.paddingRight) || 0);
+      availableWidth = Math.max(0, container.clientWidth - padX);
+    } else {
       const parent = element.parentElement;
-      const parentWidth = parent?.getBoundingClientRect().width ?? 0;
-      if (mode === 'inline' && parentWidth > 0) {
-        options.maxWidth = Math.max(options.minWidth ?? 48, parentWidth);
-      } else if (mode === 'block' && parentWidth > 0) {
-        options.maxWidth = parentWidth;
+      if (parent) {
+        const parentStyle = window.getComputedStyle(parent);
+        const padX =
+          (parseFloat(parentStyle.paddingLeft) || 0) + (parseFloat(parentStyle.paddingRight) || 0);
+        availableWidth = Math.max(0, parent.getBoundingClientRect().width - padX);
       }
+    }
+    const block = element.closest<HTMLElement>('.block--short, .block--select');
+    if (block && availableWidth > 0) {
+      const controls = Array.from(block.children).filter(
+        (child) => child !== element.parentElement,
+      );
+      const controlsWidth = controls.reduce((total, child) => {
+        const rect = child.getBoundingClientRect();
+        return total + rect.width + 2;
+      }, 0);
+      availableWidth = Math.max(0, availableWidth - controlsWidth);
+    }
 
-      if (mirror) {
-        const computed = window.getComputedStyle(element);
-        mirror.style.font = computed.font || computed.fontFamily;
-        mirror.style.letterSpacing = computed.letterSpacing;
-        mirror.textContent = value.length > 0 ? value : ' ';
-        const textWidth = mirror.getBoundingClientRect().width;
-        if (textWidth > 0) {
-          const paddingX =
-            (parseFloat(computed.paddingLeft) || 0) + (parseFloat(computed.paddingRight) || 0);
-          const minWidth = options.minWidth ?? 48;
-          const maxWidth = Math.max(minWidth, options.maxWidth ?? 520);
-          const width = Math.max(minWidth, Math.min(maxWidth, Math.ceil(textWidth + paddingX + 2)));
-          if (mode === 'block') {
-            const blockWidth = Math.max(120, parentWidth || width);
-            element.style.width = '100%';
-            element.style.height = 'auto';
-            const measured = element.scrollHeight;
-            setSize({
-              width: blockWidth,
-              height: Math.max(options.minHeight ?? 24, measured || 24),
-            });
-            return;
-          }
-          element.style.width = `${width}px`;
+    const effectiveMax =
+      availableWidth > 0
+        ? Math.min(configuredMax, Math.max(options.minWidth ?? 48, availableWidth))
+        : configuredMax;
+    options.maxWidth = effectiveMax;
+
+    const mirror = mirrorRef.current;
+    if (mirror) {
+      const computed = window.getComputedStyle(element);
+      const paddingX =
+        (parseFloat(computed.paddingLeft) || 0) + (parseFloat(computed.paddingRight) || 0);
+      const borderX =
+        (parseFloat(computed.borderLeftWidth) || 0) + (parseFloat(computed.borderRightWidth) || 0);
+      const borderY =
+        (parseFloat(computed.borderTopWidth) || 0) + (parseFloat(computed.borderBottomWidth) || 0);
+      mirror.style.fontFamily = computed.fontFamily;
+      mirror.style.fontSize = computed.fontSize;
+      mirror.style.fontWeight = computed.fontWeight;
+      mirror.style.fontStyle = computed.fontStyle;
+      mirror.style.letterSpacing = computed.letterSpacing;
+      mirror.style.whiteSpace = 'pre';
+      mirror.textContent = value.length > 0 ? value : (placeholder ?? ' ');
+      const textWidth = mirror.getBoundingClientRect().width;
+      if (textWidth > 0) {
+        if (mode === 'block') {
+          element.style.width = '100%';
           element.style.height = 'auto';
-          const measuredHeight = element.scrollHeight;
+          const measuredHeight = element.scrollHeight + borderY;
           setSize({
-            width,
+            width: availableWidth || Math.max(160, configuredMax),
             height: Math.max(options.minHeight ?? 24, measuredHeight || 24),
           });
           return;
         }
+        const minWidth = options.minWidth ?? AUTO_SIZE_DEFAULTS.minWidth;
+        const maxWidth = Math.max(minWidth, effectiveMax);
+        const width = Math.max(
+          minWidth,
+          Math.min(maxWidth, Math.ceil(textWidth + paddingX + borderX)),
+        );
+        element.style.width = `${width}px`;
+        element.style.height = 'auto';
+        const measuredHeight = element.scrollHeight + borderY;
+        setSize({
+          width,
+          height: Math.max(options.minHeight ?? 24, measuredHeight || 24),
+        });
+        return;
       }
     }
 
-    setSize(estimateAutoSize(value, options));
-  }, [mode, sizeOptions, value]);
+    setSize(estimateAutoSize(value.length > 0 ? value : (placeholder ?? ''), options));
+  }, [mode, placeholder, sizeOptions, value]);
 
   useLayoutEffect(() => {
     measure();
   }, [measure]);
 
   useLayoutEffect(() => {
+    if (!autoFocus) return;
+    localRef.current?.focus({ preventScroll: true });
+  }, [autoFocus]);
+
+  useLayoutEffect(() => {
     if (typeof window === 'undefined') return;
     const onResize = () => measure();
     window.addEventListener('resize', onResize);
-    return () => window.removeEventListener('resize', onResize);
+    let observer: ResizeObserver | null = null;
+    if (typeof ResizeObserver !== 'undefined') {
+      const container = localRef.current?.closest('[data-auto-size-container]');
+      if (container) {
+        observer = new ResizeObserver(() => measure());
+        observer.observe(container);
+      }
+    }
+    return () => {
+      window.removeEventListener('resize', onResize);
+      observer?.disconnect();
+    };
   }, [measure]);
 
   const textareaStyle: CSSProperties = {
@@ -170,7 +247,6 @@ export function AutoSizeTextarea({
         title={title}
         maxLength={maxLength}
         disabled={disabled}
-        autoFocus={autoFocus}
         data-blank-key={dataBlankKey}
         spellCheck={false}
         style={textareaStyle}

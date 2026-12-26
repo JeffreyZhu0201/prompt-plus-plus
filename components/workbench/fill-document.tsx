@@ -3,7 +3,7 @@
 import { useEffect } from 'react';
 
 import { AutoSizeTextarea } from '@/components/workbench/auto-size-textarea';
-import { cn } from '@/lib/utils/cn';
+import { Block } from '@/components/workbench/block';
 import type { PromptBlock, PromptDetail } from '@/lib/workbench/types';
 import { useWorkbenchStore } from '@/stores/workbench-store';
 
@@ -60,14 +60,14 @@ export function FillDocument({ prompt, userId }: FillDocumentProps) {
   }
 
   return (
-    <div className="editor-text editor-flow">
+    <div className="editor-text editor-flow" data-auto-size-container>
       {prompt.blocks.map((block, index) => {
         const key = block.id ?? `${block.type}-${index}`;
         if (block.type === 'text') {
           return (
-            <span key={key} className="editor-flow__text">
+            <Block key={key} kind="text" blockId={key} className="editor-flow__text">
               {block.text}
-            </span>
+            </Block>
           );
         }
 
@@ -76,7 +76,7 @@ export function FillDocument({ prompt, userId }: FillDocumentProps) {
 
         if (block.input === 'long') {
           return (
-            <div key={key} className={cn('blank-block')} data-blank-block={block.key}>
+            <Block key={key} kind="long" blockId={key} className="blank-block">
               <label className="blank-block__label" htmlFor={`blank-${key}`}>
                 {block.label}
               </label>
@@ -105,53 +105,55 @@ export function FillDocument({ prompt, userId }: FillDocumentProps) {
                 }}
                 onChange={(next) => changeValue(block, next)}
               />
-            </div>
+            </Block>
           );
         }
 
         if (block.input === 'select') {
           return (
-            <select
-              key={key}
-              className={cn('blank-inline', 'blank-select')}
-              data-blank-key={block.key}
-              aria-label={block.label}
-              title={block.hint ?? block.label}
-              value={value}
-              onChange={(event) => changeValue(block, event.target.value)}
-            >
-              <option value="">{block.label}</option>
-              {(block.options ?? []).map((option) => (
-                <option key={option} value={option}>
-                  {option}
-                </option>
-              ))}
-            </select>
+            <Block key={key} kind="select" blockId={key}>
+              <select
+                className="blank-inline blank-select"
+                data-blank-key={block.key}
+                aria-label={block.label}
+                title={block.hint ?? block.label}
+                value={value}
+                onChange={(event) => changeValue(block, event.target.value)}
+              >
+                <option value="">{block.label}</option>
+                {(block.options ?? []).map((option) => (
+                  <option key={option} value={option}>
+                    {option}
+                  </option>
+                ))}
+              </select>
+            </Block>
           );
         }
 
         return (
-          <AutoSizeTextarea
-            key={key}
-            mode="inline"
-            className="blank-inline blank-inline--auto"
-            value={value}
-            ariaLabel={block.label}
-            title={block.hint ?? block.label}
-            placeholder={block.label}
-            maxLength={block.maxLength}
-            dataBlankKey={block.key}
-            sizeOptions={{
-              charWidth: 14,
-              lineHeight: 24,
-              paddingX: 10,
-              paddingY: 4,
-              minWidth: 96,
-              minHeight: 28,
-              maxWidth: 520,
-            }}
-            onChange={(next) => changeValue(block, next)}
-          />
+          <Block key={key} kind="short" blockId={key}>
+            <AutoSizeTextarea
+              mode="inline"
+              className="blank-inline blank-inline--auto"
+              value={value}
+              ariaLabel={block.label}
+              title={block.hint ?? block.label}
+              placeholder={block.label}
+              maxLength={block.maxLength}
+              dataBlankKey={block.key}
+              sizeOptions={{
+                charWidth: 14,
+                lineHeight: 24,
+                paddingX: 10,
+                paddingY: 4,
+                minWidth: 96,
+                minHeight: 28,
+                maxWidth: 520,
+              }}
+              onChange={(next) => changeValue(block, next)}
+            />
+          </Block>
         );
       })}
     </div>
@@ -170,14 +172,14 @@ type FillDocumentReadOnlyProps = {
  */
 export function FillDocumentReadOnly({ blocks, values }: FillDocumentReadOnlyProps) {
   return (
-    <div className="editor-text editor-flow editor-flow--readonly">
+    <div className="editor-text editor-flow editor-flow--readonly" data-auto-size-container>
       {blocks.map((block, index) => {
         const key = block.id ?? `${block.type}-${index}`;
         if (block.type === 'text') {
           return (
-            <span key={key} className="editor-flow__text">
+            <Block key={key} kind="text" blockId={key} className="editor-flow__text">
               {block.text}
-            </span>
+            </Block>
           );
         }
         const value = valueOfBlock(block, values);
@@ -186,29 +188,31 @@ export function FillDocumentReadOnly({ blocks, values }: FillDocumentReadOnlyPro
 
         if (block.input === 'long') {
           return (
-            <div
+            <Block
               key={key}
+              kind="long"
+              blockId={key}
               className="blank-block blank-block--readonly"
-              data-blank-block={block.key}
             >
               <span className="blank-block__label">{label}</span>
               <div className="blank-readonly blank-readonly--long">
                 {empty ? <span className="blank-readonly__empty">（未填写）</span> : value}
               </div>
-            </div>
+            </Block>
           );
         }
 
         return (
-          <span
-            key={key}
-            className="blank-readonly blank-readonly--inline"
-            data-blank-key={block.key}
-            aria-label={`${block.label}：${empty ? '未填写' : value}`}
-            title={block.label}
-          >
-            {empty ? <span className="blank-readonly__empty">（未填写）</span> : value}
-          </span>
+          <Block key={key} kind={block.input === 'select' ? 'select' : 'short'} blockId={key}>
+            <span
+              className="blank-readonly blank-readonly--inline"
+              data-blank-key={block.key}
+              aria-label={`${block.label}：${empty ? '未填写' : value}`}
+              title={block.label}
+            >
+              {empty ? <span className="blank-readonly__empty">（未填写）</span> : value}
+            </span>
+          </Block>
         );
       })}
     </div>

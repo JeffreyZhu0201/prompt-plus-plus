@@ -631,7 +631,7 @@ export function EditorBody({
                   <div className="editor-edit-area">
                     <div className="editor-edit-meta">
                       <span className="editor-edit-hint">
-                        点击固定文字就地编辑；空位右侧「⋯」可设置名称、提示与输入类型
+                        点击固定文字就地编辑；块间「＋」可插入文字块或空位；空位「⋯」设置名称、提示与输入类型
                       </span>
                       {editor.saveStatus ? (
                         <span className="editor-save-status" role="status" aria-live="polite">
@@ -654,6 +654,8 @@ export function EditorBody({
                       onTextChange={editor.updateTextBlock}
                       onBlankMetaChange={editor.updateBlankMeta}
                       onValueChange={editor.setValue}
+                      onInsertBlock={canEdit ? editor.insertBlock : undefined}
+                      onRemoveBlock={canEdit ? editor.removeBlock : undefined}
                       onFlush={() => {
                         void editor.flush().then((outcome) => {
                           if (!outcome.ok && outcome.reason !== 'conflict') {

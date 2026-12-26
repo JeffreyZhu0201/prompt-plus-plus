@@ -931,6 +931,125 @@ describe('EditorBody：行内编辑、自动保存与冲突处理（2026-12-22�
   });
 });
 
+describe('第 3 列公共 block 与块间插入（2026-12-26）', () => {
+  function setupEditable() {
+    const payloads: Array<{ rev: number; blocks: Array<Record<string, unknown>> }> = [];
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url === '/api/v1/prompts/p1' && init?.method === 'PATCH') {
+        const payload = JSON.parse(String(init.body)) as {
+          rev: number;
+          blocks: Array<Record<string, unknown>>;
+        };
+        payloads.push(payload);
+        return jsonResponse({
+          prompt: {
+            ...detail(),
+            rev: payload.rev + 1,
+            blocks: payload.blocks,
+            updatedAt: '2026-12-20T10:30:00.000Z',
+          },
+        });
+      }
+      throw new Error(`unexpected fetch ${url}`);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    renderBody(makeClient(detail()));
+    fireEvent.keyDown(window, { key: 'e', metaKey: true });
+    return payloads;
+  }
+
+  async function insertAt(buttonName: string, itemName: '文字块' | '空位') {
+    fireEvent.keyDown(screen.getByRole('button', { name: buttonName }), { key: 'Enter' });
+    fireEvent.click(await screen.findByRole('menuitem', { name: itemName }));
+  }
+
+  it('编辑态所有块共享公共 block 且每块前后都有插入按钮；填写态不显示插入按钮', async () => {
+    const { container } = renderBody(makeClient(detail()));
+    const kinds = () =>
+      Array.from(container.querySelectorAll('.block')).map((node) =>
+        node.getAttribute('data-block-kind'),
+      );
+    expect(kinds()).toEqual(['text', 'short', 'text', 'long']);
+    expect(container.querySelectorAll('.block-insert')).toHaveLength(0);
+
+    fireEvent.keyDown(window, { key: 'e', metaKey: true });
+    await screen.findByTestId('inline-editor');
+    expect(kinds()).toEqual(['text', 'short', 'text', 'long']);
+    // 4 个块 → 5 个边界，每块前后各有一个「＋」
+    expect(screen.getAllByTitle('插入新块')).toHaveLength(5);
+    expect(screen.getByRole('button', { name: '在“请为”前插入新块' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: '在“请为”与“产品名称”之间插入新块' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: '在“补充”后插入新块' })).toBeTruthy();
+  });
+
+  it('块末尾「＋」插入文字块：新块立即聚焦，Enter 保存进 PATCH', async () => {
+    const payloads = setupEditable();
+    await screen.findByTestId('inline-editor');
+    await insertAt('在“补充”后插入新块', '文字块');
+    const input = (await screen.findByLabelText('编辑固定文字')) as HTMLTextAreaElement;
+    expect(input.value).toBe('');
+    await waitFor(() => expect(document.activeElement).toBe(input));
+    fireEvent.change(input, { target: { value: ' 尾巴' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    await waitFor(() => expect(payloads).toHaveLength(1));
+    expect(payloads[0].blocks).toHaveLength(5);
+    expect(payloads[0].blocks[4]).toMatchObject({ type: 'text', text: ' 尾巴' });
+    await waitFor(() => expect(screen.queryByLabelText('编辑固定文字')).toBeNull());
+  });
+
+  it('块间「＋」插入空位：自动生成唯一 key/label、聚焦输入，并保存为 short 空位', async () => {
+    const payloads = setupEditable();
+    await screen.findByTestId('inline-editor');
+    await insertAt('在“请为”与“产品名称”之间插入新块', '空位');
+    const field = (await screen.findByLabelText('新空位 1')) as HTMLTextAreaElement;
+    expect(field.tagName).toBe('TEXTAREA');
+    await waitFor(() => expect(document.activeElement).toBe(field));
+    fireEvent.change(field, { target: { value: '咖啡' } });
+    fireEvent.keyDown(window, { key: 's', metaKey: true });
+    await waitFor(() => expect(payloads).toHaveLength(1));
+    expect(payloads[0].blocks).toHaveLength(5);
+    expect(payloads[0].blocks[0]).toMatchObject({ id: 't1', type: 'text' });
+    expect(payloads[0].blocks[1]).toMatchObject({
+      type: 'blank',
+      key: 'blank1',
+      label: '新空位 1',
+      input: 'short',
+      required: false,
+    });
+    expect(payloads[0].blocks[2]).toMatchObject({ id: 'b1', key: 'product' });
+  });
+
+  it('新建空文字块在失焦 / Esc / Enter 时移除；填写后 Enter 保留并保存', async () => {
+    const payloads = setupEditable();
+    await screen.findByTestId('inline-editor');
+
+    await insertAt('在“请为”前插入新块', '文字块');
+    fireEvent.blur(await screen.findByLabelText('编辑固定文字'));
+    await waitFor(() => expect(screen.queryByLabelText('编辑固定文字')).toBeNull());
+    expect(screen.getAllByTitle('插入新块')).toHaveLength(5);
+
+    await insertAt('在“请为”前插入新块', '文字块');
+    fireEvent.keyDown(await screen.findByLabelText('编辑固定文字'), { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByLabelText('编辑固定文字')).toBeNull());
+
+    await insertAt('在“请为”前插入新块', '文字块');
+    fireEvent.keyDown(await screen.findByLabelText('编辑固定文字'), { key: 'Enter' });
+    await waitFor(() => expect(screen.queryByLabelText('编辑固定文字')).toBeNull());
+    expect(screen.getAllByTitle('插入新块')).toHaveLength(5);
+
+    await insertAt('在“请为”前插入新块', '文字块');
+    const input = (await screen.findByLabelText('编辑固定文字')) as HTMLTextAreaElement;
+    fireEvent.change(input, { target: { value: '前置 ' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    await waitFor(() => expect(payloads.length).toBeGreaterThan(0));
+    expect(payloads[payloads.length - 1].blocks[0]).toMatchObject({
+      type: 'text',
+      text: '前置 请为 ',
+    });
+  });
+});
+
 describe('EditorPane wrapper (首屏填写态 + 动态编辑器 chunk)', () => {
   it('renders static fallback synchronously and then swaps to EditorBody; header switch syncs', async () => {
     const client = makeClient(detail(), { items: [], nextCursor: null });
