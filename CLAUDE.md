@@ -95,22 +95,14 @@ npm run backup:drill -- --yes  # 备份恢复演练（需要 Docker / mongodump�
 
 ## Git 工作规范
 
-- 采用主干开发：`main` 受保护，所有改动通过短生命周期分支与 Pull Request 进入；不要直接向 `main` 推送，不要对共享分支 `rebase` / `force push` / 重写历史。
-- 分支命名：`feat/<slug>`、`fix/<slug>`、`refactor/<slug>`、`perf/<slug>`、`test/<slug>`、`docs/<slug>`、`chore/<slug>`、`ci/<slug>`，小写 kebab-case。
+- 采用主干开发：`main` 受保护（Ruleset `protect-main`：禁止删除 / 强推、要求线性历史、只允许 Squash merge、要求分支为最新）；所有改动通过短生命周期分支与 Pull Request 进入。不要直接向 `main` 推送，不要执行 `git reset --hard`、`git clean -fd`、`git push --force`、删除分支等破坏性操作（对 **feature 分支** 必要时只可使用 `--force-with-lease`）。
+- 分支命名：`feat/<slug>`、`fix/<slug>`、`refactor/<slug>`、`perf/<slug>`、`test/<slug>`、`docs/<slug>`、`chore/<slug>`、`ci/<slug>`，小写 kebab-case；一个分支 / PR 只做一件事。
 - 提交信息遵循 Conventional Commits：`<type>(<scope>): <摘要>`，例如 `feat(versions): allow editing saved version snapshots`、`fix(api): keep reorder idempotent`；正文写清原因、取舍与验证方式；引用 Issue 用 `Closes #123`。
-- PR 标题与最终 Squash 提交保持一致；合并方式统一 **Squash merge** 并删除分支。
-- 常规流程：
-
-  ```bash
-  git switch main && git pull --ff-only
-  git switch -c feat/<slug>
-  # 开发、验证、提交
-  git push -u origin feat/<slug>
-  gh pr create --fill
-  ```
-
-- 必需检查：`Typecheck, lint, format, test, build`、`M1 end-to-end verification`（以及 CodeQL，若规则已启用）。CI 失败时修复后再合并，不要绕过检查。
-- **除非用户明确要求，否则不要 `git commit`、`git push`、创建 PR、打 tag 或修改 GitHub 仓库设置**；更不要执行 `git reset --hard`、`git clean -fd`、`git push --force`、删除分支等破坏性操作。
+- PR 标题与最终 Squash 提交保持一致（Squash 后它就是 `main` 的历史提交），必须符合 Conventional Commits；合并方式统一 **Squash merge** 并删除分支。
+- 必需检查（分支保护强制，全绿才能合并）：
+  - `Typecheck, lint, format, test, build`
+  - `M1 end-to-end verification`
+  - `Analyze (javascript-typescript)`（CodeQL）
 - 任何情况下都不要提交 `.env`、`.env.*`（示例文件除外）、TLS 证书 / 私钥、`backups/`、真实密钥或生产数据。
 - 涉及 Git 提交时，提交信息末尾附：
 
@@ -118,7 +110,60 @@ npm run backup:drill -- --yes  # 备份恢复演练（需要 Docker / mongodump�
   Co-Authored-By: Claude Code <noreply@anthropic.com>
   ```
 
-- 发布由维护者按 [CONTRIBUTING.md](CONTRIBUTING.md) 打语义化版本 tag 并创建 GitHub Release；不要在功能 PR 中擅自改版本号或创建 release。
+- 发布与部署（打语义化 tag、创建 GitHub Release、生产升级）仍需用户明确要求后由维护者执行；不要在功能 PR 中擅自改版本号、创建 release 或部署生产。
+
+### 功能交付流程（默认：开 PR → 检查 → 合并）
+
+**用户已授权**：每次完成功能开发、缺陷修复、文档或配置变更后，**默认直接按以下流程完成交付，无需再逐次询问是否提交 / 开 PR / 合并**；直到 PR 以 Squash merge 合入 `main` 并确认 `main` 的 CI 与 CodeQL 通过。纯信息查询、方案讨论或用户明确说「先不要提交」的任务除外。
+
+执行前先 `git status` 检查：只把本次相关文件纳入提交；工作区若有用户未提交的无关改动，不要覆盖或用 `git add -A` 混入。若本地 `main` 有未推送提交，先移到分支并 `rebase` 到最新 `origin/main`，保持本地 `main` 与 `origin/main` 同步。
+
+```bash
+# 0. 同步远程主干
+git fetch origin --prune
+git switch main
+git pull --ff-only
+git status -sb
+
+# 1. 从最新 main 创建短生命周期分支
+git switch -c feat/<slug>
+
+# 2. 开发、补测试、格式化并提交
+npm run format
+git add <仅本次相关文件>
+git commit -m "<type>(<scope>): <摘要>"
+
+# 3. 本地质量门禁（与 CI 对齐）
+npm run typecheck
+npm run lint
+npm run format:check
+npm test
+npm run build   # 涉及路由、依赖或首屏 chunk 时必跑
+
+# 4. 推送并创建 PR（补齐 PR 模板）
+git push -u origin feat/<slug>
+gh pr create --fill
+
+# 5. 等待并检查必需检查；失败则修复、提交、push 后重新检查
+gh pr checks --watch
+
+# 6. 三项必需检查全部通过后合并（Squash + 删除远端分支）
+gh pr merge <number> --squash --delete-branch
+
+# 7. 合并后同步 main、清理分支并确认 main 上 CI / CodeQL 通过
+git switch main
+git pull --ff-only
+git branch -D feat/<slug>
+gh run list --branch main --limit 5
+```
+
+规则与异常处理：
+
+- **只有必需检查全绿才可合并**；禁止使用 `--admin`、绕过分支保护、关闭检查或把失败标成通过。
+- PR 落后于 `main` 时先更新分支：`gh pr update-branch`，或在本地 `git fetch origin && git rebase origin/main && git push --force-with-lease`；出现冲突先解决并在本地重新验证。
+- PR 标题即 Squash 提交信息，创建前按 Conventional Commits 拟定；合并后在回复中报告 PR 编号、合并 commit、各检查结果。
+- 遇到以下情况**暂停并向用户报告**，不要强行推进：必需检查持续失败且原因无法在本次任务范围内修复；改动需要破坏性 API / 数据迁移、依赖 major 升级或触及安全敏感配置；PR 存在未解决的冲突或需要用户做产品取舍。
+- 合并后若用户要求发布，再按 [CONTRIBUTING.md](CONTRIBUTING.md) 的发布流程打 tag / 创建 Release，并按 [docs/RUNBOOK.md](docs/RUNBOOK.md) 备份后再部署。
 
 ## Agent 行为指南
 
@@ -143,7 +188,7 @@ npm run backup:drill -- --yes  # 备份恢复演练（需要 Docker / mongodump�
 - 完成改动后至少运行：`npm run typecheck`、`npm run lint`、`npm run format:check`、`npm test`；涉及路由、依赖或首屏 chunk 时再运行 `npm run build`。
 - 无法在本地验证的部分（真实浏览器拖拽 / 像素、Docker / nginx / TLS、备份恢复演练）必须如实报告，不得声称已验证或编造通过结果。
 - 最终回复说明：改了哪些文件、关键决策、实际执行的检查与结果、未验证项与后续建议。
-- 若用户要求提交：只 `git add` 本次相关文件，写符合规范的提交信息，并确认未混入 `.env` 等敏感文件。
+- 默认按上方「功能交付流程」提交、开 PR、等待门禁全绿后 Squash 合并；只 `git add` 本次相关文件，确认未混入 `.env` 等敏感文件。
 
 ### 遇到问题时
 
