@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Prompt++ — 多用户 AI 提示词管理 SaaS（MVP 工作台）",
+  "description": "Prompt++ — 可自托管的多用户 AI 提示词工作台",
   "engines": {
     "node": ">=20.9.0"
   },

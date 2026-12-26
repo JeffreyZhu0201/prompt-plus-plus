@@ -1,0 +1,12 @@
+blank_issues_enabled: false
+
+contact_links:
+  - name: 安全问题（私密报告）
+    url: https://github.com/JeffreyZhu0201/prompt-plus-plus/security/advisories/new
+    about: 请勿通过公开 Issue 报告安全漏洞，使用 GitHub 私密漏洞报告。
+  - name: 部署与运维手册
+    url: https://github.com/JeffreyZhu0201/prompt-plus-plus/blob/main/docs/RUNBOOK.md
+    about: 上线、TLS 证书、备份恢复与故障排查请先查阅 RUNBOOK。
+  - name: 贡献指南
+    url: https://github.com/JeffreyZhu0201/prompt-plus-plus/blob/main/CONTRIBUTING.md
+    about: 提交代码或文档前请阅读开发流程、提交规范与质量门禁。
